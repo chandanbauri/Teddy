@@ -103,28 +103,127 @@ export function pickChildishVoice(voices, preferredLang = 'en-US') {
   return best;
 }
 
+function createKokoroEngine(win, { onEngineStatus } = {}) {
+  const AudioCtx = win.AudioContext || win.webkitAudioContext;
+  if (!win.Worker || !AudioCtx) return null;
+
+  let worker;
+  try {
+    worker = new win.Worker(new URL('./tts-worker.js', import.meta.url), {
+      type: 'module',
+    });
+  } catch {
+    onEngineStatus?.({ phase: 'fallback' });
+    return null;
+  }
+
+  let ready = false;
+  let failed = false;
+  let nextId = 1;
+  const pending = new Map();
+
+  function rejectAll(reason) {
+    for (const entry of pending.values()) {
+      entry.reject(new Error(reason));
+    }
+    pending.clear();
+  }
+
+  worker.onmessage = (event) => {
+    const msg = event.data || {};
+    if (msg.type === 'progress') {
+      if (!ready && !failed) {
+        onEngineStatus?.({ phase: 'loading', percent: msg.percent ?? 0 });
+      }
+      return;
+    }
+    if (msg.type === 'ready') {
+      ready = true;
+      onEngineStatus?.({ phase: 'ready', percent: 100 });
+      return;
+    }
+    if (msg.type === 'load-error') {
+      failed = true;
+      ready = false;
+      onEngineStatus?.({ phase: 'fallback', message: msg.message });
+      rejectAll(msg.message || 'Neural voice failed to load.');
+      return;
+    }
+    if (msg.type === 'audio' && pending.has(msg.id)) {
+      const entry = pending.get(msg.id);
+      pending.delete(msg.id);
+      entry.resolve({ samples: msg.samples, samplingRate: msg.samplingRate });
+      return;
+    }
+    if (msg.type === 'error' && pending.has(msg.id)) {
+      const entry = pending.get(msg.id);
+      pending.delete(msg.id);
+      entry.reject(new Error(msg.message || 'Neural synthesis failed.'));
+    }
+  };
+
+  worker.onerror = () => {
+    failed = true;
+    ready = false;
+    onEngineStatus?.({ phase: 'fallback' });
+    rejectAll('Neural voice worker error.');
+  };
+
+  onEngineStatus?.({ phase: 'loading', percent: 0 });
+  worker.postMessage({ type: 'load' });
+
+  return {
+    isReady: () => ready && !failed,
+    synthesize(text) {
+      if (failed) return Promise.reject(new Error('Neural engine unavailable.'));
+      return new Promise((resolve, reject) => {
+        const id = nextId;
+        nextId += 1;
+        pending.set(id, { resolve, reject });
+        worker.postMessage({ type: 'generate', id, text, voice: 'af_bella', speed: 0.96 });
+      });
+    },
+    dispose() {
+      rejectAll('Disposed');
+      worker.terminate();
+    },
+  };
+}
+
 /**
- * Coordinates SpeechRecognition (STT) and SpeechSynthesis (childish-voice TTS).
+ * Coordinates SpeechRecognition (STT), 100% browser Kokoro neural TTS, and system TTS fallback.
  */
 export function createSpeechController({
   win = window,
   lang = win.navigator?.language || 'en-US',
   speakDelayMs = 120,
+  neuralEngine,
   onState,
   onTranscript,
   onSpeakStart,
   onWord,
   onError,
+  onEngineStatus,
 } = {}) {
   const Recognition = win.SpeechRecognition || win.webkitSpeechRecognition || null;
   const synth = win.speechSynthesis || null;
   const Utterance = win.SpeechSynthesisUtterance || null;
+  const AudioCtx = win.AudioContext || win.webkitAudioContext || null;
+
+  const engine =
+    neuralEngine !== undefined
+      ? neuralEngine
+      : createKokoroEngine(win, { onEngineStatus });
 
   let state = 'idle';
   let recognition = null;
   let activeUtterance = null;
+  let activeSource = null;
+  let audioCtx = null;
+  let lipRafId = 0;
   let watchdogId = null;
   let speakTimerId = null;
+  let speakToken = 0;
   let ttsUnlocked = false;
   let cachedVoices = synth?.getVoices?.() || [];
 
@@ -150,7 +249,34 @@ export function createSpeechController({
     }
   }
 
+  function stopAudioPlayback() {
+    if (lipRafId) {
+      win.cancelAnimationFrame?.(lipRafId);
+      lipRafId = 0;
+    }
+    if (activeSource) {
+      const src = activeSource;
+      activeSource = null;
+      src.onended = null;
+      try {
+        src.stop();
+        src.disconnect?.();
+      } catch {
+        // Ignore already-stopped AudioBufferSourceNode.
+      }
+    }
+  }
+
   function unlockTTS() {
+    if (!audioCtx && AudioCtx) {
+      try {
+        audioCtx = new AudioCtx();
+      } catch {
+        audioCtx = null;
+      }
+    }
+    audioCtx?.resume?.().catch?.(() => {});
+
     if (ttsUnlocked || !synth || !Utterance) return;
     ttsUnlocked = true;
     try {
@@ -164,14 +290,16 @@ export function createSpeechController({
   }
 
   function stopSpeaking() {
+    speakToken += 1;
     clearTimers();
+    stopAudioPlayback();
     activeUtterance = null;
     try {
       synth?.cancel?.();
     } catch {
       // Ignore browser cancel errors.
     }
-    if (state === 'speaking') setState('idle');
+    if (state === 'speaking' || state === 'generating') setState('idle');
   }
 
   function stopListening() {
@@ -188,16 +316,8 @@ export function createSpeechController({
     }
   }
 
-  function speak(rawText) {
-    const text = normalizeTranscript(rawText);
-    if (!text) {
-      setState('idle');
-      return;
-    }
-
-    stopSpeaking();
-    onSpeakStart?.(text);
-
+  function speakWithSystemVoice(text, token) {
+    if (token !== speakToken) return;
     if (!synth || !Utterance) {
       setState('idle');
       onError?.('tts-unsupported', 'Voice playback is unavailable in this browser.');
@@ -235,7 +355,7 @@ export function createSpeechController({
     utterance.onend = finish;
     utterance.onerror = finish;
     utterance.onboundary = () => {
-      if (activeUtterance === utterance) onWord?.();
+      if (activeUtterance === utterance) onWord?.(1, false);
     };
 
     const maxWaitMs = Math.max(4500, text.length * 140 + 2500);
@@ -249,10 +369,84 @@ export function createSpeechController({
     }
   }
 
+  async function playNeuralSamples(samples, samplingRate, token) {
+    if (token !== speakToken) return;
+    if (!audioCtx && AudioCtx) audioCtx = new AudioCtx();
+    if (!audioCtx) throw new Error('AudioContext unavailable.');
+    await audioCtx.resume?.();
+    if (token !== speakToken) return;
+
+    const buffer = audioCtx.createBuffer(1, samples.length, samplingRate);
+    buffer.getChannelData(0).set(samples);
+
+    const source = audioCtx.createBufferSource();
+    source.buffer = buffer;
+    // Slight +2.85 semitone lift turns af_bella into a natural childish voice.
+    source.playbackRate.value = 1.18;
+
+    const analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 256;
+    const wave = new Uint8Array(analyser.fftSize);
+
+    source.connect(analyser);
+    analyser.connect(audioCtx.destination);
+    activeSource = source;
+    setState('speaking');
+
+    const pumpAmplitude = () => {
+      if (activeSource !== source || token !== speakToken) return;
+      analyser.getByteTimeDomainData(wave);
+      let sum = 0;
+      for (let i = 0; i < wave.length; i += 1) {
+        const v = (wave[i] - 128) / 128;
+        sum += v * v;
+      }
+      const rms = Math.sqrt(sum / wave.length);
+      onWord?.(Math.min(1, rms * 4.2), true);
+      lipRafId = win.requestAnimationFrame?.(pumpAmplitude) || 0;
+    };
+
+    source.onended = () => {
+      if (activeSource !== source) return;
+      stopAudioPlayback();
+      if (token === speakToken) setState('idle');
+    };
+
+    source.start(0);
+    pumpAmplitude();
+  }
+
+  async function speak(rawText) {
+    unlockTTS();
+    const text = normalizeTranscript(rawText);
+    if (!text) {
+      setState('idle');
+      return;
+    }
+
+    stopSpeaking();
+    const token = speakToken;
+    onSpeakStart?.(text);
+
+    if (engine?.isReady?.()) {
+      setState('generating');
+      try {
+        const { samples, samplingRate } = await engine.synthesize(text);
+        if (token !== speakToken) return;
+        await playNeuralSamples(samples, samplingRate, token);
+        return;
+      } catch {
+        if (token !== speakToken) return;
+      }
+    }
+
+    speakWithSystemVoice(text, token);
+  }
+
   function startListening() {
     unlockTTS();
 
-    if (state === 'speaking') stopSpeaking();
+    if (state === 'speaking' || state === 'generating') stopSpeaking();
     if (state === 'listening') {
       stopListening();
       return;
@@ -316,7 +510,7 @@ export function createSpeechController({
       if (settledByError) return;
 
       if (latestTranscript) {
-        // Brief pause lets mobile browsers release mic audio routing before TTS speaks.
+        // Brief pause lets mobile browsers release mic audio routing before playback.
         speakTimerId = win.setTimeout(() => speak(latestTranscript), speakDelayMs);
       } else {
         setState('idle');
@@ -334,7 +528,7 @@ export function createSpeechController({
 
   function toggle() {
     if (state === 'listening') stopListening();
-    else if (state === 'speaking') startListening();
+    else if (state === 'speaking' || state === 'generating') startListening();
     else startListening();
   }
 
@@ -349,13 +543,17 @@ export function createSpeechController({
       recognition = null;
     }
     stopSpeaking();
+    engine?.dispose?.();
+    audioCtx?.close?.().catch?.(() => {});
     synth?.removeEventListener?.('voiceschanged', handleVoicesChanged);
   }
 
   return {
     isSTTSupported: Boolean(Recognition),
-    isTTSSupported: Boolean(synth && Utterance),
+    isTTSSupported: Boolean((synth && Utterance) || AudioCtx),
+    isNeuralReady: () => Boolean(engine?.isReady?.()),
     getState: () => state,
+    unlockTTS,
     startListening,
     stopListening,
     speak,

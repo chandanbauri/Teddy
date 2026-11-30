@@ -95,10 +95,28 @@ body {
   left: 0;
   right: 0;
   display: flex;
-  justify-content: center;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
   padding-inline: 16px;
   pointer-events: none;
   z-index: 2;
+}
+
+.voice-pill {
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(16, 9, 15, 0.68);
+  border: 1px solid rgba(255, 133, 184, 0.22);
+  color: var(--text-muted);
+  font-size: 0.74rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.voice-pill[data-ready="true"] {
+  color: var(--pink-soft);
+  border-color: rgba(255, 133, 184, 0.44);
 }
 
 .brand-pill {
@@ -141,7 +159,8 @@ body {
   transition: background-color 200ms ease, transform 200ms ease;
 }
 
-.status-dot[data-state="listening"] {
+.status-dot[data-state="listening"],
+.status-dot[data-state="generating"] {
   background: #ff3b8d;
   transform: scale(1.25);
 }

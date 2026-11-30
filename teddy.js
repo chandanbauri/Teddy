@@ -506,6 +506,7 @@ export function createTeddyScene(canvas, { onPoke, onActionChange } = {}) {
   let mouthTarget = 0;
   let mouthCurrent = 0;
   let speechPulse = 0;
+  let liveLipAge = 1;
   let pokeBounce = 0;
   let lookTargetX = 0;
   let lookTargetY = 0;
@@ -629,25 +630,30 @@ export function createTeddyScene(canvas, { onPoke, onActionChange } = {}) {
     const stretchXZ = 1 / Math.sqrt(stretchY);
     teddy.root.scale.set(stretchXZ, stretchY, stretchXZ);
 
-    // Smooth speech mouth envelope or cozy sip mouth
-    speechPulse = damp(speechPulse, 0, 9, dt);
+    // Smooth speech mouth envelope (live RMS lip-sync or fallback syllable wave)
+    speechPulse = damp(speechPulse, 0, liveLipAge < 0.15 ? 16 : 9, dt);
+    liveLipAge += dt;
     if (state === 'speaking') {
-      const syllable =
-        0.48 +
-        0.34 * Math.sin(elapsed * 16.5) +
-        0.18 * Math.sin(elapsed * 26.2);
-      mouthTarget = THREE.MathUtils.clamp(syllable * 0.72 + speechPulse * 0.45, 0.12, 1.05);
+      if (liveLipAge < 0.15) {
+        mouthTarget = THREE.MathUtils.clamp(0.06 + speechPulse * 0.98, 0.06, 1.05);
+      } else {
+        const syllable =
+          0.48 +
+          0.34 * Math.sin(elapsed * 16.5) +
+          0.18 * Math.sin(elapsed * 26.2);
+        mouthTarget = THREE.MathUtils.clamp(syllable * 0.72 + speechPulse * 0.45, 0.12, 1.05);
+      }
     } else if (action.sipTilt > 0.05) {
       mouthTarget = 0.04 + action.sipTilt * 0.24;
     } else {
       mouthTarget = 0.04;
     }
-    mouthCurrent = damp(mouthCurrent, mouthTarget, 18, dt);
+    mouthCurrent = damp(mouthCurrent, mouthTarget, 20, dt);
     teddy.mouthPivot.scale.y = mouthCurrent;
 
     // State-driven body & limb motion
     const isSpeaking = state === 'speaking';
-    const isListening = state === 'listening';
+    const isListening = state === 'listening' || state === 'generating';
 
     const bob = quiet
       ? 0
@@ -780,8 +786,13 @@ export function createTeddyScene(canvas, { onPoke, onActionChange } = {}) {
       if (nextState !== 'idle') schedule.resetForSpeech();
       if (nextState === 'speaking') speechPulse = 0.9;
     },
-    pulseMouth(strength = 1) {
-      speechPulse = Math.max(speechPulse, strength);
+    pulseMouth(strength = 1, isLive = false) {
+      if (isLive) {
+        liveLipAge = 0;
+        speechPulse = strength;
+      } else {
+        speechPulse = Math.max(speechPulse, strength);
+      }
     },
     wave() {
       pokeBounce = 0.65;

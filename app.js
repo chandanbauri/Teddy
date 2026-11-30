@@ -5,6 +5,7 @@ const canvas = document.getElementById('teddyCanvas');
 const webglFallback = document.getElementById('webglFallback');
 const statusDot = document.getElementById('statusDot');
 const statusText = document.getElementById('statusText');
+const voiceBadge = document.getElementById('voiceBadge');
 const speechBubble = document.getElementById('speechBubble');
 const bubbleLabel = document.getElementById('bubbleLabel');
 const bubbleText = document.getElementById('bubbleText');
@@ -50,6 +51,11 @@ const STATE_UI = {
     micText: 'Listening... Tap to Stop',
     micAria: 'Stop listening',
   },
+  generating: {
+    status: 'Thinking...',
+    micText: 'Thinking... Tap to Cancel',
+    micAria: 'Cancel and talk again',
+  },
   speaking: {
     status: 'Speaking...',
     micText: 'Speaking... Tap to Talk',
@@ -68,7 +74,10 @@ const speech = createSpeechController({
     statusText.textContent = ui.status;
     speechBubble.dataset.state = nextState;
     micBtn.classList.toggle('is-listening', nextState === 'listening');
-    micBtn.classList.toggle('is-speaking', nextState === 'speaking');
+    micBtn.classList.toggle(
+      'is-speaking',
+      nextState === 'speaking' || nextState === 'generating',
+    );
     micBtn.setAttribute('aria-pressed', String(nextState === 'listening'));
     micBtn.setAttribute('aria-label', ui.micAria);
     micLabel.textContent = ui.micText;
@@ -91,8 +100,21 @@ const speech = createSpeechController({
     bubbleLabel.textContent = 'Bibi says';
     bubbleText.textContent = `"${text}"`;
   },
-  onWord() {
-    teddyScene?.pulseMouth(1);
+  onWord(level, isLive) {
+    teddyScene?.pulseMouth(level, isLive);
+  },
+  onEngineStatus({ phase, percent }) {
+    if (phase === 'loading') {
+      voiceBadge.dataset.ready = 'false';
+      voiceBadge.textContent =
+        percent > 0 ? `Loading HD Voice ${percent}%` : 'Loading HD Voice...';
+    } else if (phase === 'ready') {
+      voiceBadge.dataset.ready = 'true';
+      voiceBadge.textContent = 'HD Child Voice Ready';
+    } else {
+      voiceBadge.dataset.ready = 'false';
+      voiceBadge.textContent = 'Standard Voice';
+    }
   },
   onError(code, message) {
     hadError = true;

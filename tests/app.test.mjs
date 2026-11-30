@@ -168,6 +168,112 @@ test('createSpeechController listens, echoes in childish voice, and handles erro
   ctrl.dispose();
 });
 
+test('createSpeechController uses neural Web Audio voice, lip-syncs, and falls back on error', async () => {
+  const states = [];
+  const mouthEvents = [];
+  const spokenFallback = [];
+  let createdSource = null;
+
+  class FakeAudioContext {
+    constructor() {
+      this.destination = {};
+    }
+    resume() {
+      return Promise.resolve();
+    }
+    createBuffer(_ch, len, rate) {
+      const data = new Float32Array(len);
+      return {
+        sampleRate: rate,
+        getChannelData: () => data,
+      };
+    }
+    createBufferSource() {
+      const src = {
+        buffer: null,
+        playbackRate: { value: 1 },
+        onended: null,
+        connect() {},
+        start() {},
+        stop() {},
+        disconnect() {},
+      };
+      createdSource = src;
+      return src;
+    }
+    createAnalyser() {
+      return {
+        fftSize: 256,
+        connect() {},
+        getByteTimeDomainData(buf) {
+          buf.fill(160);
+        },
+      };
+    }
+    close() {
+      return Promise.resolve();
+    }
+  }
+
+  class FakeUtterance {
+    constructor(text) {
+      this.text = text;
+    }
+  }
+
+  const fakeWin = {
+    navigator: { language: 'en-US' },
+    AudioContext: FakeAudioContext,
+    SpeechSynthesisUtterance: FakeUtterance,
+    speechSynthesis: {
+      getVoices: () => [{ name: 'Samantha', lang: 'en-US' }],
+      speak(u) {
+        if (u.text) spokenFallback.push(u);
+      },
+      cancel() {},
+    },
+    setTimeout: () => 1,
+    clearTimeout() {},
+    requestAnimationFrame: () => 0,
+    cancelAnimationFrame() {},
+  };
+
+  let shouldFail = false;
+  const fakeNeural = {
+    isReady: () => true,
+    synthesize: async () => {
+      if (shouldFail) throw new Error('boom');
+      return { samples: new Float32Array([0.1, -0.1]), samplingRate: 24000 };
+    },
+    dispose() {},
+  };
+
+  const ctrl = createSpeechController({
+    win: fakeWin,
+    neuralEngine: fakeNeural,
+    onState: (s) => states.push(s),
+    onWord: (level, isLive) => mouthEvents.push({ level, isLive }),
+  });
+
+  await ctrl.speak('hello neural bibi');
+  assert.equal(ctrl.getState(), 'speaking');
+  assert.equal(createdSource.playbackRate.value, 1.18);
+  assert.equal(mouthEvents[0].isLive, true);
+  assert.ok(mouthEvents[0].level > 0.2);
+
+  createdSource.onended();
+  assert.equal(ctrl.getState(), 'idle');
+
+  // Falls back cleanly to speechSynthesis if neural synthesis rejects
+  shouldFail = true;
+  await ctrl.speak('fallback check');
+  assert.equal(spokenFallback.length, 1);
+  assert.equal(spokenFallback[0].text, 'fallback check');
+  assert.deepEqual(states, ['generating', 'speaking', 'idle', 'generating', 'speaking']);
+
+  ctrl.dispose();
+});
+
 test('createActionSchedule runs greeting wave and sips tea every 10s when idle', () => {
   const schedule = createActionSchedule({ initialWave: true });
 
@@ -217,6 +323,7 @@ test('static hosting assets and relative paths are intact', () => {
   assert.ok(fs.existsSync(path.join(ROOT, '.nojekyll')));
   assert.ok(fs.existsSync(path.join(ROOT, 'vercel.json')));
   assert.ok(fs.existsSync(path.join(ROOT, 'motion.js')));
+  assert.ok(fs.existsSync(path.join(ROOT, 'tts-worker.js')));
   assert.ok(fs.existsSync(path.join(ROOT, 'teddy.js')));
   assert.ok(fs.existsSync(path.join(ROOT, 'styles.css')));
   assert.ok(fs.existsSync(path.join(ROOT, 'app.js')));
