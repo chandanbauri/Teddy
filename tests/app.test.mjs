@@ -9,9 +9,9 @@ import {
 } from '../speech.js';
 import {
   createActionSchedule,
-  SIP_INTERVAL_SECONDS,
-  SIP_DURATION_SECONDS,
-  WAVE_DURATION_SECONDS,
+  EAT_INTERVAL_SECONDS,
+  EAT_DURATION_SECONDS,
+  WAG_DURATION_SECONDS,
 } from '../motion.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -274,46 +274,52 @@ test('createSpeechController uses neural Web Audio voice, lip-syncs, and falls b
   ctrl.dispose();
 });
 
-test('createActionSchedule runs greeting wave and sips tea every 10s when idle', () => {
-  const schedule = createActionSchedule({ initialWave: true });
+test('createActionSchedule runs greeting wag and eats grass every 10s when idle', () => {
+  const schedule = createActionSchedule({ initialWag: true });
 
-  // Initial greeting wave
+  // Initial greeting wag
   let frame = schedule.step(0.5, true);
-  assert.equal(frame.isWaving, true);
-  assert.equal(frame.isSipping, false);
+  assert.equal(frame.isWaggingFast, true);
+  assert.equal(frame.isEating, false);
 
-  // Finish wave
+  // Finish wag
   for (let i = 0; i < 4; i += 1) {
     frame = schedule.step(0.5, true);
   }
-  assert.equal(frame.isWaving, false);
-  assert.equal(frame.isSipping, false);
+  assert.equal(frame.isWaggingFast, false);
+  assert.equal(frame.isEating, false);
 
-  // Wait just under 10s idle -> not sipping yet
+  // Wait just under 10s idle -> not eating yet
   for (let i = 0; i < 19; i += 1) {
     frame = schedule.step(0.5, true);
   }
-  assert.equal(frame.isSipping, false);
+  assert.equal(frame.isEating, false);
 
-  // Cross 10s interval -> begins lifting teacup and tilting to sip
+  // Cross 10s interval -> bends neck down and munches grass
   frame = schedule.step(0.6, true);
-  assert.equal(frame.isSipping, true);
+  assert.equal(frame.isEating, true);
   frame = schedule.step(1.2, true);
-  assert.ok(frame.sipLift > 0.9);
-  assert.ok(frame.sipTilt > 0.2);
+  assert.ok(frame.grazeDown > 0.9);
+  assert.ok(frame.chewPhase > 0);
 
-  // Interactive wave interrupts sipping immediately
-  schedule.triggerWave();
+  // Interactive tap wag interrupts eating immediately
+  schedule.triggerWag();
   frame = schedule.step(0.3, true);
-  assert.equal(frame.isWaving, true);
-  assert.equal(frame.isSipping, false);
+  assert.equal(frame.isWaggingFast, true);
+  assert.equal(frame.isEating, false);
 
-  // Speaking/listening clears wave & sip timers cleanly
+  // Speaking/listening clears wag & eat timers cleanly
   frame = schedule.step(0.1, false);
-  assert.equal(frame.isWaving, false);
-  assert.equal(frame.isSipping, false);
-  assert.equal(SIP_INTERVAL_SECONDS, 10);
-  assert.ok(SIP_DURATION_SECONDS > 2 && WAVE_DURATION_SECONDS > 1);
+  assert.equal(frame.isWaggingFast, false);
+  assert.equal(frame.isEating, false);
+
+  // Manual eat button triggers grazing immediately
+  schedule.triggerEat();
+  frame = schedule.step(0.3, true);
+  assert.equal(frame.isEating, true);
+
+  assert.equal(EAT_INTERVAL_SECONDS, 10);
+  assert.ok(EAT_DURATION_SECONDS > 2 && WAG_DURATION_SECONDS > 1);
 });
 
 test('static hosting assets and relative paths are intact', () => {
@@ -324,7 +330,7 @@ test('static hosting assets and relative paths are intact', () => {
   assert.ok(fs.existsSync(path.join(ROOT, 'vercel.json')));
   assert.ok(fs.existsSync(path.join(ROOT, 'motion.js')));
   assert.ok(fs.existsSync(path.join(ROOT, 'tts-worker.js')));
-  assert.ok(fs.existsSync(path.join(ROOT, 'teddy.js')));
+  assert.ok(fs.existsSync(path.join(ROOT, 'unicorn.js')));
   assert.ok(fs.existsSync(path.join(ROOT, 'styles.css')));
   assert.ok(fs.existsSync(path.join(ROOT, 'app.js')));
 });

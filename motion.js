@@ -1,6 +1,6 @@
-export const SIP_INTERVAL_SECONDS = 10;
-export const SIP_DURATION_SECONDS = 3.2;
-export const WAVE_DURATION_SECONDS = 2.2;
+export const EAT_INTERVAL_SECONDS = 10;
+export const EAT_DURATION_SECONDS = 3.8;
+export const WAG_DURATION_SECONDS = 2.4;
 
 function smoothstep(edge0, edge1, x) {
   const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
@@ -8,81 +8,87 @@ function smoothstep(edge0, edge1, x) {
 }
 
 /**
- * Coordinates interactive hand-waving and the 10-second idle tea-sipping cycle.
+ * Coordinates excited tail wagging and the 10-second idle grass-eating cycle.
  */
-export function createActionSchedule({ initialWave = true } = {}) {
-  let waveRemaining = initialWave ? WAVE_DURATION_SECONDS : 0;
-  let sipElapsed = -1;
-  let idleSinceSip = 0;
+export function createActionSchedule({ initialWag = true } = {}) {
+  let wagRemaining = initialWag ? WAG_DURATION_SECONDS : 0;
+  let eatElapsed = -1;
+  let idleSinceEat = 0;
 
-  function triggerWave(duration = WAVE_DURATION_SECONDS) {
-    waveRemaining = Math.max(waveRemaining, duration);
-    sipElapsed = -1;
+  function triggerWag(duration = WAG_DURATION_SECONDS) {
+    wagRemaining = Math.max(wagRemaining, duration);
+    eatElapsed = -1;
+  }
+
+  function triggerEat() {
+    wagRemaining = 0;
+    idleSinceEat = 0;
+    if (eatElapsed < 0) eatElapsed = 0;
   }
 
   function resetForSpeech() {
-    waveRemaining = 0;
-    sipElapsed = -1;
-    idleSinceSip = 0;
+    wagRemaining = 0;
+    eatElapsed = -1;
+    idleSinceEat = 0;
   }
 
   function step(dt, isIdle) {
     if (!isIdle) {
       resetForSpeech();
       return {
-        waveWeight: 0,
-        sipLift: 0,
-        sipTilt: 0,
-        isWaving: false,
-        isSipping: false,
+        wagWeight: 0,
+        grazeDown: 0,
+        chewPhase: 0,
+        isWaggingFast: false,
+        isEating: false,
       };
     }
 
-    let waveWeight = 0;
-    if (waveRemaining > 0) {
-      waveRemaining = Math.max(0, waveRemaining - dt);
-      const elapsed = WAVE_DURATION_SECONDS - waveRemaining;
+    let wagWeight = 0;
+    if (wagRemaining > 0) {
+      wagRemaining = Math.max(0, wagRemaining - dt);
+      const elapsed = WAG_DURATION_SECONDS - wagRemaining;
       const rampIn = smoothstep(0, 0.25, elapsed);
-      const rampOut = smoothstep(0, 0.35, waveRemaining);
-      waveWeight = Math.min(rampIn, rampOut);
-    } else if (sipElapsed >= 0) {
-      sipElapsed += dt;
-      if (sipElapsed >= SIP_DURATION_SECONDS) {
-        sipElapsed = -1;
+      const rampOut = smoothstep(0, 0.35, wagRemaining);
+      wagWeight = Math.min(rampIn, rampOut);
+    } else if (eatElapsed >= 0) {
+      eatElapsed += dt;
+      if (eatElapsed >= EAT_DURATION_SECONDS) {
+        eatElapsed = -1;
       }
     } else {
-      idleSinceSip += dt;
-      if (idleSinceSip >= SIP_INTERVAL_SECONDS) {
-        sipElapsed = idleSinceSip - SIP_INTERVAL_SECONDS;
-        idleSinceSip = 0;
+      idleSinceEat += dt;
+      if (idleSinceEat >= EAT_INTERVAL_SECONDS) {
+        eatElapsed = idleSinceEat - EAT_INTERVAL_SECONDS;
+        idleSinceEat = 0;
       }
     }
 
-    let sipLift = 0;
-    let sipTilt = 0;
-    if (sipElapsed >= 0) {
-      if (sipElapsed < 0.8) {
-        sipLift = smoothstep(0, 0.8, sipElapsed);
-      } else if (sipElapsed < 2.35) {
-        sipLift = 1;
-        const u = (sipElapsed - 0.8) / 1.55;
-        sipTilt = Math.pow(Math.sin(u * Math.PI), 1.3);
+    let grazeDown = 0;
+    let chewPhase = 0;
+    if (eatElapsed >= 0) {
+      if (eatElapsed < 0.85) {
+        grazeDown = smoothstep(0, 0.85, eatElapsed);
+      } else if (eatElapsed < 2.95) {
+        grazeDown = 1;
+        chewPhase = (eatElapsed - 0.85) / 2.1;
       } else {
-        sipLift = 1 - smoothstep(2.35, SIP_DURATION_SECONDS, sipElapsed);
+        grazeDown = 1 - smoothstep(2.95, EAT_DURATION_SECONDS, eatElapsed);
       }
     }
 
     return {
-      waveWeight,
-      sipLift,
-      sipTilt,
-      isWaving: waveWeight > 0.02,
-      isSipping: sipElapsed >= 0,
+      wagWeight,
+      grazeDown,
+      chewPhase,
+      isWaggingFast: wagWeight > 0.02,
+      isEating: eatElapsed >= 0,
     };
   }
 
   return {
-    triggerWave,
+    triggerWag,
+    triggerEat,
     resetForSpeech,
     step,
   };

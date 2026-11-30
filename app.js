@@ -1,4 +1,4 @@
-import { createTeddyScene } from './teddy.js';
+import { createUnicornScene } from './unicorn.js';
 import { createSpeechController } from './speech.js';
 
 const canvas = document.getElementById('teddyCanvas');
@@ -15,21 +15,21 @@ const waveBtn = document.getElementById('waveBtn');
 const fallbackForm = document.getElementById('fallbackForm');
 const fallbackInput = document.getElementById('fallbackInput');
 
-let teddyScene = null;
+let unicornScene = null;
 try {
-  teddyScene = createTeddyScene(canvas, {
+  unicornScene = createUnicornScene(canvas, {
     onPoke: () => {
       if (speech.getState() === 'idle') {
         bubbleLabel.textContent = 'Heehee!';
-        bubbleText.textContent = 'Hi! Tap the mic and say something!';
+        bubbleText.textContent = 'Tail wags! Tap the mic and say something!';
       }
     },
     onActionChange: (actionTag) => {
       if (speech.getState() !== 'idle') return;
-      if (actionTag === 'sipping') {
-        statusText.textContent = 'Sipping tea...';
-      } else if (actionTag === 'waving') {
-        statusText.textContent = 'Waving!';
+      if (actionTag === 'eating') {
+        statusText.textContent = 'Eating grass...';
+      } else if (actionTag === 'wagging') {
+        statusText.textContent = 'Wagging tail!';
       } else {
         statusText.textContent = 'Ready';
       }
@@ -68,7 +68,7 @@ let prevState = 'idle';
 
 const speech = createSpeechController({
   onState(nextState) {
-    teddyScene?.setState(nextState);
+    unicornScene?.setState(nextState);
     const ui = STATE_UI[nextState];
     statusDot.dataset.state = nextState;
     statusText.textContent = ui.status;
@@ -101,7 +101,7 @@ const speech = createSpeechController({
     bubbleText.textContent = `"${text}"`;
   },
   onWord(level, isLive) {
-    teddyScene?.pulseMouth(level, isLive);
+    unicornScene?.pulseMouth(level, isLive);
   },
   onEngineStatus({ phase, percent }) {
     if (phase === 'loading') {
@@ -139,10 +139,10 @@ micBtn.addEventListener('click', () => {
 });
 
 waveBtn.addEventListener('click', () => {
-  teddyScene?.wave();
+  unicornScene?.eatGrass();
   if (speech.getState() === 'idle') {
-    bubbleLabel.textContent = 'Hiii!';
-    bubbleText.textContent = 'Bibi is waving hello to you!';
+    bubbleLabel.textContent = 'Munch munch!';
+    bubbleText.textContent = 'Bibi is snacking on sparkly meadow grass!';
   }
 });
 
@@ -151,11 +151,11 @@ fallbackForm.addEventListener('submit', (e) => {
   const value = fallbackInput.value.trim();
   if (!value) return;
   fallbackInput.value = '';
-  teddyScene?.poke();
+  unicornScene?.poke();
   speech.speak(value);
 });
 
 window.addEventListener('pagehide', () => {
   speech.dispose();
-  teddyScene?.dispose();
+  unicornScene?.dispose();
 });
