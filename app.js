@@ -10,6 +10,7 @@ const bubbleLabel = document.getElementById('bubbleLabel');
 const bubbleText = document.getElementById('bubbleText');
 const micBtn = document.getElementById('micBtn');
 const micLabel = document.getElementById('micLabel');
+const waveBtn = document.getElementById('waveBtn');
 const fallbackForm = document.getElementById('fallbackForm');
 const fallbackInput = document.getElementById('fallbackInput');
 
@@ -19,7 +20,17 @@ try {
     onPoke: () => {
       if (speech.getState() === 'idle') {
         bubbleLabel.textContent = 'Heehee!';
-        bubbleText.textContent = 'Tap the mic and say something!';
+        bubbleText.textContent = 'Hi! Tap the mic and say something!';
+      }
+    },
+    onActionChange: (actionTag) => {
+      if (speech.getState() !== 'idle') return;
+      if (actionTag === 'sipping') {
+        statusText.textContent = 'Sipping tea...';
+      } else if (actionTag === 'waving') {
+        statusText.textContent = 'Waving!';
+      } else {
+        statusText.textContent = 'Ready';
       }
     },
   });
@@ -103,6 +114,14 @@ if (!speech.isSTTSupported) {
 
 micBtn.addEventListener('click', () => {
   speech.toggle();
+});
+
+waveBtn.addEventListener('click', () => {
+  teddyScene?.wave();
+  if (speech.getState() === 'idle') {
+    bubbleLabel.textContent = 'Hiii!';
+    bubbleText.textContent = 'Bibi is waving hello to you!';
+  }
 });
 
 fallbackForm.addEventListener('submit', (e) => {

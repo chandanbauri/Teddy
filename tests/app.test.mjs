@@ -7,6 +7,12 @@ import {
   pickChildishVoice,
   createSpeechController,
 } from '../speech.js';
+import {
+  createActionSchedule,
+  SIP_INTERVAL_SECONDS,
+  SIP_DURATION_SECONDS,
+  WAVE_DURATION_SECONDS,
+} from '../motion.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 
@@ -147,12 +153,55 @@ test('createSpeechController listens, echoes in childish voice, and handles erro
   ctrl.dispose();
 });
 
+test('createActionSchedule runs greeting wave and sips tea every 10s when idle', () => {
+  const schedule = createActionSchedule({ initialWave: true });
+
+  // Initial greeting wave
+  let frame = schedule.step(0.5, true);
+  assert.equal(frame.isWaving, true);
+  assert.equal(frame.isSipping, false);
+
+  // Finish wave
+  for (let i = 0; i < 4; i += 1) {
+    frame = schedule.step(0.5, true);
+  }
+  assert.equal(frame.isWaving, false);
+  assert.equal(frame.isSipping, false);
+
+  // Wait just under 10s idle -> not sipping yet
+  for (let i = 0; i < 19; i += 1) {
+    frame = schedule.step(0.5, true);
+  }
+  assert.equal(frame.isSipping, false);
+
+  // Cross 10s interval -> begins lifting teacup and tilting to sip
+  frame = schedule.step(0.6, true);
+  assert.equal(frame.isSipping, true);
+  frame = schedule.step(1.2, true);
+  assert.ok(frame.sipLift > 0.9);
+  assert.ok(frame.sipTilt > 0.2);
+
+  // Interactive wave interrupts sipping immediately
+  schedule.triggerWave();
+  frame = schedule.step(0.3, true);
+  assert.equal(frame.isWaving, true);
+  assert.equal(frame.isSipping, false);
+
+  // Speaking/listening clears wave & sip timers cleanly
+  frame = schedule.step(0.1, false);
+  assert.equal(frame.isWaving, false);
+  assert.equal(frame.isSipping, false);
+  assert.equal(SIP_INTERVAL_SECONDS, 10);
+  assert.ok(SIP_DURATION_SECONDS > 2 && WAVE_DURATION_SECONDS > 1);
+});
+
 test('static hosting assets and relative paths are intact', () => {
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   assert.match(html, /href="\.\/styles\.css"/);
   assert.match(html, /src="\.\/app\.js"/);
   assert.ok(fs.existsSync(path.join(ROOT, '.nojekyll')));
   assert.ok(fs.existsSync(path.join(ROOT, 'vercel.json')));
+  assert.ok(fs.existsSync(path.join(ROOT, 'motion.js')));
   assert.ok(fs.existsSync(path.join(ROOT, 'teddy.js')));
   assert.ok(fs.existsSync(path.join(ROOT, 'styles.css')));
   assert.ok(fs.existsSync(path.join(ROOT, 'app.js')));

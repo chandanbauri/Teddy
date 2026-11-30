@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createActionSchedule } from './motion.js';
 
 function createPlushBumpTexture() {
   const size = 128;
@@ -142,6 +143,7 @@ function buildTeddy(plushBump) {
   // Arms
   function makeArm(side) {
     const pivot = new THREE.Group();
+    pivot.rotation.order = 'YXZ';
     pivot.position.set(side * 0.52, 0.25, 0.08);
     torso.add(pivot);
 
@@ -332,6 +334,72 @@ function buildTeddy(plushBump) {
   const leftEye = makeEye(-1);
   const rightEye = makeEye(1);
 
+  // Pink & black teacup with saucer and steam puffs for idle tea-sipping
+  const cupGroup = new THREE.Group();
+  cupGroup.visible = false;
+  torso.add(cupGroup);
+
+  const cupGloss = new THREE.MeshStandardMaterial({
+    color: 0xff8bb9,
+    roughness: 0.22,
+    metalness: 0.06,
+  });
+  const saucerMat = new THREE.MeshStandardMaterial({
+    color: 0x19121a,
+    roughness: 0.25,
+    metalness: 0.08,
+  });
+  const teaMat = new THREE.MeshStandardMaterial({
+    color: 0x421526,
+    roughness: 0.15,
+    metalness: 0.05,
+  });
+
+  const saucer = new THREE.Mesh(new THREE.CylinderGeometry(0.155, 0.105, 0.02, 24), saucerMat);
+  saucer.position.set(0, -0.075, 0);
+  cupGroup.add(saucer);
+
+  const saucerRim = new THREE.Mesh(new THREE.TorusGeometry(0.152, 0.008, 8, 24), cupGloss);
+  saucerRim.rotation.x = Math.PI / 2;
+  saucerRim.position.set(0, -0.066, 0);
+  cupGroup.add(saucerRim);
+
+  const cupBody = new THREE.Mesh(new THREE.CylinderGeometry(0.102, 0.072, 0.13, 24), cupGloss);
+  cupGroup.add(cupBody);
+
+  const cupRim = new THREE.Mesh(new THREE.TorusGeometry(0.101, 0.009, 8, 24), saucerMat);
+  cupRim.rotation.x = Math.PI / 2;
+  cupRim.position.set(0, 0.065, 0);
+  cupGroup.add(cupRim);
+
+  const cupHandle = new THREE.Mesh(
+    new THREE.TorusGeometry(0.038, 0.01, 8, 16, Math.PI * 1.15),
+    saucerMat,
+  );
+  cupHandle.position.set(0.095, 0.002, 0);
+  cupHandle.rotation.z = -Math.PI / 2;
+  cupGroup.add(cupHandle);
+
+  const teaSurface = new THREE.Mesh(new THREE.CircleGeometry(0.088, 20), teaMat);
+  teaSurface.rotation.x = -Math.PI / 2;
+  teaSurface.position.set(0, 0.048, 0);
+  cupGroup.add(teaSurface);
+
+  const steamPuffs = [0, 1].map((idx) => {
+    const puff = new THREE.Mesh(
+      new THREE.SphereGeometry(0.022, 10, 10),
+      new THREE.MeshBasicMaterial({
+        color: 0xffcce2,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+      }),
+    );
+    puff.position.set((idx === 0 ? -1 : 1) * 0.024, 0.1, 0);
+    cupGroup.add(puff);
+    return puff;
+  });
+
   return {
     root,
     torso,
@@ -345,6 +413,8 @@ function buildTeddy(plushBump) {
     leftEye,
     rightEye,
     mouthPivot,
+    cupGroup,
+    steamPuffs,
   };
 }
 
@@ -375,7 +445,7 @@ function buildSparkles(count) {
 /**
  * Mounts and animates the 3D pink & black plush teddy on the provided canvas.
  */
-export function createTeddyScene(canvas, { onPoke } = {}) {
+export function createTeddyScene(canvas, { onPoke, onActionChange } = {}) {
   let renderer;
   try {
     renderer = new THREE.WebGLRenderer({
@@ -430,7 +500,9 @@ export function createTeddyScene(canvas, { onPoke } = {}) {
   scene.add(sparkles.points);
 
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const schedule = createActionSchedule({ initialWave: true });
   let state = 'idle';
+  let lastActionTag = 'idle';
   let mouthTarget = 0;
   let mouthCurrent = 0;
   let speechPulse = 0;
@@ -496,6 +568,7 @@ export function createTeddyScene(canvas, { onPoke } = {}) {
     pointerDownPos = null;
     if (moved < 18) {
       pokeBounce = 1;
+      schedule.triggerWave();
       onPoke?.();
     }
   }
@@ -519,12 +592,18 @@ export function createTeddyScene(canvas, { onPoke } = {}) {
 
     const quiet = reducedMotion.matches;
     const damp = THREE.MathUtils.damp;
+    const action = schedule.step(dt, state === 'idle');
+    const actionTag = action.isWaving ? 'waving' : action.isSipping ? 'sipping' : 'idle';
+    if (actionTag !== lastActionTag) {
+      lastActionTag = actionTag;
+      onActionChange?.(actionTag);
+    }
 
     // Smooth look tracking
     lookX = damp(lookX, lookTargetX, 6, dt);
     lookY = damp(lookY, lookTargetY, 6, dt);
 
-    // Smooth blinking
+    // Smooth blinking + cozy squint while sipping tea
     blinkTimer -= dt;
     if (blinkTimer <= 0 && blinkProgress < 0) {
       blinkProgress = 0;
@@ -539,8 +618,9 @@ export function createTeddyScene(canvas, { onPoke } = {}) {
         eyeScaleY = 1 - Math.sin(blinkProgress * Math.PI) * 0.92;
       }
     }
-    teddy.leftEye.scale.y = eyeScaleY;
-    teddy.rightEye.scale.y = eyeScaleY;
+    const sipSquint = 1 - action.sipTilt * 0.55;
+    teddy.leftEye.scale.y = eyeScaleY * sipSquint;
+    teddy.rightEye.scale.y = eyeScaleY * sipSquint;
 
     // Decay poke squash & stretch
     pokeBounce = damp(pokeBounce, 0, 5.5, dt);
@@ -549,7 +629,7 @@ export function createTeddyScene(canvas, { onPoke } = {}) {
     const stretchXZ = 1 / Math.sqrt(stretchY);
     teddy.root.scale.set(stretchXZ, stretchY, stretchXZ);
 
-    // Smooth speech mouth envelope
+    // Smooth speech mouth envelope or cozy sip mouth
     speechPulse = damp(speechPulse, 0, 9, dt);
     if (state === 'speaking') {
       const syllable =
@@ -557,6 +637,8 @@ export function createTeddyScene(canvas, { onPoke } = {}) {
         0.34 * Math.sin(elapsed * 16.5) +
         0.18 * Math.sin(elapsed * 26.2);
       mouthTarget = THREE.MathUtils.clamp(syllable * 0.72 + speechPulse * 0.45, 0.12, 1.05);
+    } else if (action.sipTilt > 0.05) {
+      mouthTarget = 0.04 + action.sipTilt * 0.24;
     } else {
       mouthTarget = 0.04;
     }
@@ -576,31 +658,103 @@ export function createTeddyScene(canvas, { onPoke } = {}) {
     const breathe = quiet ? 0 : Math.sin(elapsed * 2.1) * 0.018;
     teddy.torso.scale.set(1 + breathe, 1 - breathe * 0.5, 1 + breathe);
 
-    const targetHeadZ = isListening ? 0.15 : isSpeaking ? Math.sin(elapsed * 4.5) * 0.06 : Math.sin(elapsed * 1.1) * 0.03;
-    const targetHeadX = lookY * 0.75 + (isListening ? -0.06 : isSpeaking ? Math.sin(elapsed * 8.5) * 0.05 : 0);
-    teddy.headPivot.rotation.z = damp(teddy.headPivot.rotation.z, quiet ? 0 : targetHeadZ, 7, dt);
+    const waveHeadZ = quiet ? 0 : Math.sin(elapsed * 4.75) * 0.11 * action.waveWeight;
+    const baseHeadZ = isListening
+      ? 0.15
+      : isSpeaking
+        ? Math.sin(elapsed * 4.5) * 0.06
+        : Math.sin(elapsed * 1.1) * 0.03;
+    const targetHeadZ =
+      (quiet ? 0 : baseHeadZ) + waveHeadZ - 0.08 * action.sipLift;
+    const targetHeadX =
+      lookY * 0.75 +
+      (isListening ? -0.06 : isSpeaking ? Math.sin(elapsed * 8.5) * 0.05 : 0) +
+      0.14 * action.sipLift;
+    const targetHeadY = lookX * 0.95 + 0.34 * action.sipLift;
+    teddy.headPivot.rotation.z = damp(teddy.headPivot.rotation.z, targetHeadZ, 7, dt);
     teddy.headPivot.rotation.x = damp(teddy.headPivot.rotation.x, targetHeadX, 7, dt);
-    teddy.headPivot.rotation.y = damp(teddy.headPivot.rotation.y, lookX * 0.95, 7, dt);
+    teddy.headPivot.rotation.y = damp(teddy.headPivot.rotation.y, targetHeadY, 7, dt);
 
     // Delayed springy ear wiggle
-    const earLag = (isSpeaking ? Math.sin(elapsed * 8.5 - 0.5) * 0.08 : 0) + bounceWave * 0.16;
+    const earLag =
+      (isSpeaking ? Math.sin(elapsed * 8.5 - 0.5) * 0.08 : 0) +
+      (quiet ? 0 : Math.sin(elapsed * 9.5) * 0.06 * action.waveWeight) +
+      bounceWave * 0.16;
     teddy.leftEar.rotation.z = damp(teddy.leftEar.rotation.z, 0.45 + earLag, 10, dt);
     teddy.rightEar.rotation.z = damp(teddy.rightEar.rotation.z, -0.45 - earLag, 10, dt);
 
-    // Cheerful arm wave while speaking, attentive lift when listening
-    const armTarget = isSpeaking
-      ? 0.46 + Math.sin(elapsed * 7.2) * 0.24
-      : isListening
-        ? 0.2
-        : Math.sin(elapsed * 2.1) * 0.04;
-    teddy.leftArm.rotation.z = damp(teddy.leftArm.rotation.z, quiet ? 0 : -armTarget, 8, dt);
-    teddy.rightArm.rotation.z = damp(teddy.rightArm.rotation.z, quiet ? 0 : armTarget, 8, dt);
-    teddy.leftArm.rotation.x = damp(teddy.leftArm.rotation.x, isSpeaking ? -0.25 : 0, 8, dt);
-    teddy.rightArm.rotation.x = damp(teddy.rightArm.rotation.x, isSpeaking ? -0.25 : 0, 8, dt);
+    // Arm choreography: speech wave, listening perk, interactive hand wave, or 10s tea sip
+    let leftArmX = 0;
+    let leftArmY = 0;
+    let leftArmZ = 0;
+    let rightArmX = 0;
+    let rightArmY = 0;
+    let rightArmZ = 0;
 
-    const legWiggle = isSpeaking && !quiet ? Math.sin(elapsed * 7.2) * 0.08 : 0;
-    teddy.leftLeg.rotation.x = damp(teddy.leftLeg.rotation.x, legWiggle, 8, dt);
-    teddy.rightLeg.rotation.x = damp(teddy.rightLeg.rotation.x, -legWiggle, 8, dt);
+    if (isSpeaking) {
+      const armWave = quiet ? 0 : 0.46 + Math.sin(elapsed * 7.2) * 0.24;
+      leftArmZ = -armWave;
+      rightArmZ = armWave;
+      leftArmX = -0.25;
+      rightArmX = -0.25;
+    } else if (isListening) {
+      leftArmZ = -0.2;
+      rightArmZ = 0.2;
+    } else if (action.waveWeight > 0.01) {
+      const w = action.waveWeight;
+      const swingL = quiet ? 0 : Math.sin(elapsed * 9.5) * 0.34;
+      const swingR = quiet ? 0 : Math.sin(elapsed * 9.5 + 0.6) * 0.34;
+      leftArmZ = (-1.65 + swingL) * w;
+      rightArmZ = (1.65 + swingR) * w;
+      leftArmX = -0.35 * w;
+      rightArmX = -0.35 * w;
+    } else if (action.sipLift > 0.01) {
+      const s = action.sipLift;
+      rightArmX = -1.35 * s;
+      rightArmY = -0.42 * s;
+      rightArmZ = -0.55 * s;
+      leftArmZ = -0.06 * s;
+      leftArmX = -0.1 * s;
+    } else {
+      const idleArm = quiet ? 0 : Math.sin(elapsed * 2.1) * 0.04;
+      leftArmZ = -idleArm;
+      rightArmZ = idleArm;
+    }
+
+    teddy.leftArm.rotation.x = damp(teddy.leftArm.rotation.x, leftArmX, 9, dt);
+    teddy.leftArm.rotation.y = damp(teddy.leftArm.rotation.y, leftArmY, 9, dt);
+    teddy.leftArm.rotation.z = damp(teddy.leftArm.rotation.z, leftArmZ, 9, dt);
+    teddy.rightArm.rotation.x = damp(teddy.rightArm.rotation.x, rightArmX, 9, dt);
+    teddy.rightArm.rotation.y = damp(teddy.rightArm.rotation.y, rightArmY, 9, dt);
+    teddy.rightArm.rotation.z = damp(teddy.rightArm.rotation.z, rightArmZ, 9, dt);
+
+    // Pink & black teacup position, tilt, and warm steam wisps
+    const showCup = action.sipLift > 0.01;
+    teddy.cupGroup.visible = showCup;
+    if (showCup) {
+      const cupScale = Math.min(action.sipLift * 3.2, 1);
+      teddy.cupGroup.scale.setScalar(cupScale);
+      teddy.cupGroup.position.set(
+        0.42 + (0.24 - 0.42) * action.sipLift,
+        0.05 + (0.41 - 0.05) * action.sipLift,
+        0.48 + (0.67 - 0.48) * action.sipLift,
+      );
+      teddy.cupGroup.rotation.z = action.sipTilt * 0.36;
+      teddy.cupGroup.rotation.x = -action.sipTilt * 0.14;
+
+      teddy.steamPuffs.forEach((puff, idx) => {
+        const phase = ((elapsed * 0.9 + idx * 0.5) % 1);
+        puff.position.y = 0.08 + phase * 0.16;
+        puff.position.x = (idx === 0 ? -0.022 : 0.022) + Math.sin(elapsed * 4 + idx) * 0.01;
+        puff.material.opacity = quiet ? 0 : (1 - phase) * 0.52 * action.sipLift;
+      });
+    }
+
+    const legWiggle = isSpeaking
+      ? Math.sin(elapsed * 7.2) * 0.08
+      : Math.sin(elapsed * 9.5) * 0.06 * action.waveWeight;
+    teddy.leftLeg.rotation.x = damp(teddy.leftLeg.rotation.x, quiet ? 0 : legWiggle, 8, dt);
+    teddy.rightLeg.rotation.x = damp(teddy.rightLeg.rotation.x, quiet ? 0 : -legWiggle, 8, dt);
 
     // Drift subtle floating pink sparkles
     sparkles.points.visible = !quiet;
@@ -623,13 +777,19 @@ export function createTeddyScene(canvas, { onPoke } = {}) {
   return {
     setState(nextState) {
       state = nextState;
+      if (nextState !== 'idle') schedule.resetForSpeech();
       if (nextState === 'speaking') speechPulse = 0.9;
     },
     pulseMouth(strength = 1) {
       speechPulse = Math.max(speechPulse, strength);
     },
+    wave() {
+      pokeBounce = 0.65;
+      schedule.triggerWave();
+    },
     poke() {
       pokeBounce = 1;
+      schedule.triggerWave();
     },
     dispose() {
       cancelAnimationFrame(rafId);
