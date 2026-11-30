@@ -21,15 +21,30 @@ test('normalizeTranscript collapses extra whitespace', () => {
   assert.equal(normalizeTranscript('   '), '');
 });
 
-test('pickChildishVoice prefers child/female English voices over deep male voices', () => {
-  const voices = [
+test('pickChildishVoice prefers neural/human voices over robotic Junior or male voices', () => {
+  const macVoices = [
+    { name: 'Junior', lang: 'en-US', default: false },
     { name: 'Daniel', lang: 'en-GB', default: true },
     { name: 'Samantha', lang: 'en-US', default: false },
-    { name: 'Microsoft Ana Online (Natural)', lang: 'en-US', default: false },
-    { name: 'Thomas', lang: 'fr-FR', default: false },
+    { name: 'Google US English', lang: 'en-US', default: false },
   ];
-  const picked = pickChildishVoice(voices, 'en-US');
-  assert.equal(picked.name, 'Microsoft Ana Online (Natural)');
+  assert.equal(pickChildishVoice(macVoices, 'en-US').name, 'Google US English');
+
+  const safariVoices = [
+    { name: 'Junior', lang: 'en-US', default: false },
+    { name: 'Samantha', lang: 'en-US', default: false },
+  ];
+  assert.equal(pickChildishVoice(safariVoices, 'en-US').name, 'Samantha');
+
+  const edgeVoices = [
+    { name: 'Samantha', lang: 'en-US', default: false },
+    { name: 'Microsoft Aria Online (Natural)', lang: 'en-US', default: false },
+    { name: 'Microsoft Ana Online (Natural)', lang: 'en-US', default: false },
+  ];
+  assert.equal(
+    pickChildishVoice(edgeVoices, 'en-US').name,
+    'Microsoft Ana Online (Natural)',
+  );
 
   const fallbackFemale = pickChildishVoice(
     [
@@ -123,7 +138,7 @@ test('createSpeechController listens, echoes in childish voice, and handles erro
   assert.equal(spoken.length, 1);
   assert.equal(spoken[0].text, 'hi bibi');
   assert.equal(spoken[0].voice.name, 'Samantha');
-  assert.ok(spoken[0].pitch >= 1.5);
+  assert.ok(spoken[0].pitch >= 1.2 && spoken[0].pitch <= 1.35);
 
   spoken[0].onboundary();
   assert.equal(wordPulses, 1);

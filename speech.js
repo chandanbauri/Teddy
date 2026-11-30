@@ -1,20 +1,40 @@
-const CHILD_VOICE_HINTS = ['ana', 'junior', 'kid', 'child', 'girl', 'boy'];
-const BRIGHT_VOICE_HINTS = [
+const NATURAL_NEURAL_HINTS = [
+  'online (natural)',
+  'natural',
+  'neural',
+  'premium',
+  'enhanced',
+  'siri',
+  'google us english',
+  'google uk english female',
+];
+const NATURAL_CHILD_HINTS = ['ana', 'kid', 'child'];
+const HUMAN_FEMALE_HINTS = [
+  'ava',
+  'zoe',
+  'nicky',
+  'allison',
   'samantha',
-  'flo',
-  'sandy',
-  'shelley',
-  'karen',
-  'tessa',
   'aria',
   'jenny',
   'zira',
-  'google us english',
-  'google uk english female',
+  'karen',
+  'moira',
+  'tessa',
   'female',
 ];
-const DEEP_OR_NOVELTY_HINTS = [
+const ROBOTIC_OR_DEEP_HINTS = [
   'male',
+  'junior',
+  'kathy',
+  'flo',
+  'sandy',
+  'shelley',
+  'grandma',
+  'grandpa',
+  'eddy',
+  'reed',
+  'rocko',
   'daniel',
   'alex',
   'fred',
@@ -24,6 +44,7 @@ const DEEP_OR_NOVELTY_HINTS = [
   'bells',
   'boing',
   'bubbles',
+  'cellos',
   'cello',
   'deranged',
   'good news',
@@ -35,10 +56,6 @@ const DEEP_OR_NOVELTY_HINTS = [
   'whisper',
   'zarvox',
   'wobble',
-  'reed',
-  'rocko',
-  'grandpa',
-  'eddy',
   'aaron',
   'rishi',
 ];
@@ -65,13 +82,14 @@ export function pickChildishVoice(voices, preferredLang = 'en-US') {
     else if (lang.startsWith(`${langBase}-`) || lang === langBase) score += 95;
     else if (lang.startsWith('en')) score += 45;
 
-    if (CHILD_VOICE_HINTS.some((h) => name.includes(h))) score += 80;
-    else if (BRIGHT_VOICE_HINTS.some((h) => name.includes(h))) score += 40;
+    if (NATURAL_NEURAL_HINTS.some((h) => name.includes(h))) score += 90;
+    if (NATURAL_CHILD_HINTS.some((h) => name.includes(h))) score += 65;
+    else if (HUMAN_FEMALE_HINTS.some((h) => name.includes(h))) score += 50;
 
     // Check 'male' carefully so 'female' is not penalized.
     const isFemale = name.includes('female');
-    if (!isFemale && DEEP_OR_NOVELTY_HINTS.some((h) => name.includes(h))) {
-      score -= 60;
+    if (!isFemale && ROBOTIC_OR_DEEP_HINTS.some((h) => name.includes(h))) {
+      score -= 80;
     }
 
     if (voice.default) score += 5;
@@ -196,11 +214,12 @@ export function createSpeechController({
       utterance.lang = lang;
     }
 
-    // Bright, playful childish voice tuning (lighter shift if voice is already a child voice)
+    // Gentle youthful pitch so voices stay warm and human without robotic artifacts.
     const voiceName = (voice?.name || '').toLowerCase();
-    const alreadyChild = CHILD_VOICE_HINTS.some((h) => voiceName.includes(h));
-    utterance.pitch = alreadyChild ? 1.2 : 1.58;
-    utterance.rate = 1.08;
+    const alreadyChild = NATURAL_CHILD_HINTS.some((h) => voiceName.includes(h));
+    const isNeural = NATURAL_NEURAL_HINTS.some((h) => voiceName.includes(h));
+    utterance.pitch = alreadyChild ? 1.08 : isNeural ? 1.24 : 1.28;
+    utterance.rate = 1.04;
     utterance.volume = 1;
 
     activeUtterance = utterance;
