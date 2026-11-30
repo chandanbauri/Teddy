@@ -1,0 +1,120 @@
+import { createTeddyScene } from './teddy.js';
+import { createSpeechController } from './speech.js';
+
+const canvas = document.getElementById('teddyCanvas');
+const webglFallback = document.getElementById('webglFallback');
+const statusDot = document.getElementById('statusDot');
+const statusText = document.getElementById('statusText');
+const speechBubble = document.getElementById('speechBubble');
+const bubbleLabel = document.getElementById('bubbleLabel');
+const bubbleText = document.getElementById('bubbleText');
+const micBtn = document.getElementById('micBtn');
+const micLabel = document.getElementById('micLabel');
+const fallbackForm = document.getElementById('fallbackForm');
+const fallbackInput = document.getElementById('fallbackInput');
+
+let teddyScene = null;
+try {
+  teddyScene = createTeddyScene(canvas, {
+    onPoke: () => {
+      if (speech.getState() === 'idle') {
+        bubbleLabel.textContent = 'Heehee!';
+        bubbleText.textContent = 'Tap the mic and say something!';
+      }
+    },
+  });
+} catch {
+  canvas.hidden = true;
+  webglFallback.hidden = false;
+}
+
+const STATE_UI = {
+  idle: {
+    status: 'Ready',
+    micText: 'Tap to Talk',
+    micAria: 'Start talking',
+  },
+  listening: {
+    status: 'Listening...',
+    micText: 'Listening... Tap to Stop',
+    micAria: 'Stop listening',
+  },
+  speaking: {
+    status: 'Speaking...',
+    micText: 'Speaking... Tap to Talk',
+    micAria: 'Interrupt and talk again',
+  },
+};
+
+let hadError = false;
+let prevState = 'idle';
+
+const speech = createSpeechController({
+  onState(nextState) {
+    teddyScene?.setState(nextState);
+    const ui = STATE_UI[nextState];
+    statusDot.dataset.state = nextState;
+    statusText.textContent = ui.status;
+    speechBubble.dataset.state = nextState;
+    micBtn.classList.toggle('is-listening', nextState === 'listening');
+    micBtn.classList.toggle('is-speaking', nextState === 'speaking');
+    micBtn.setAttribute('aria-pressed', String(nextState === 'listening'));
+    micBtn.setAttribute('aria-label', ui.micAria);
+    micLabel.textContent = ui.micText;
+
+    if (nextState === 'listening') {
+      hadError = false;
+      bubbleLabel.textContent = 'Listening to you';
+      bubbleText.textContent = 'Go ahead, say anything...';
+    } else if (nextState === 'idle' && prevState === 'listening' && !hadError) {
+      bubbleLabel.textContent = 'Tap mic & say something';
+      bubbleText.textContent = "Hi! Talk to me and I'll repeat it right back!";
+    }
+    prevState = nextState;
+  },
+  onTranscript(text) {
+    bubbleLabel.textContent = 'Hearing you';
+    bubbleText.textContent = `"${text}"`;
+  },
+  onSpeakStart(text) {
+    bubbleLabel.textContent = 'Bibi says';
+    bubbleText.textContent = `"${text}"`;
+  },
+  onWord() {
+    teddyScene?.pulseMouth(1);
+  },
+  onError(code, message) {
+    hadError = true;
+    bubbleLabel.textContent = 'Oops';
+    bubbleText.textContent = message;
+    if (code === 'not-allowed' || code === 'stt-unsupported') {
+      fallbackForm.hidden = false;
+    }
+  },
+});
+
+if (!speech.isSTTSupported) {
+  micBtn.hidden = true;
+  fallbackForm.hidden = false;
+  bubbleLabel.textContent = 'Type to talk';
+  bubbleText.textContent =
+    'Voice mic is unavailable in this browser — type a phrase below!';
+}
+
+micBtn.addEventListener('click', () => {
+  speech.toggle();
+});
+
+fallbackForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const value = fallbackInput.value.trim();
+  if (!value) return;
+  fallbackInput.value = '';
+  teddyScene?.poke();
+  speech.speak(value);
+});
+
+window.addEventListener('pagehide', () => {
+  speech.dispose();
+  teddyScene?.dispose();
+});

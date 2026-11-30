@@ -1,0 +1,159 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  normalizeTranscript,
+  pickChildishVoice,
+  createSpeechController,
+} from '../speech.js';
+
+const ROOT = path.resolve(import.meta.dirname, '..');
+
+test('normalizeTranscript collapses extra whitespace', () => {
+  assert.equal(normalizeTranscript('  hello   pink   teddy  '), 'hello pink teddy');
+  assert.equal(normalizeTranscript('   '), '');
+});
+
+test('pickChildishVoice prefers child/female English voices over deep male voices', () => {
+  const voices = [
+    { name: 'Daniel', lang: 'en-GB', default: true },
+    { name: 'Samantha', lang: 'en-US', default: false },
+    { name: 'Microsoft Ana Online (Natural)', lang: 'en-US', default: false },
+    { name: 'Thomas', lang: 'fr-FR', default: false },
+  ];
+  const picked = pickChildishVoice(voices, 'en-US');
+  assert.equal(picked.name, 'Microsoft Ana Online (Natural)');
+
+  const fallbackFemale = pickChildishVoice(
+    [
+      { name: 'Google UK English Male', lang: 'en-GB' },
+      { name: 'Google UK English Female', lang: 'en-GB' },
+    ],
+    'en-GB',
+  );
+  assert.equal(fallbackFemale.name, 'Google UK English Female');
+});
+
+test('createSpeechController listens, echoes in childish voice, and handles errors', () => {
+  const states = [];
+  const spoken = [];
+  const errors = [];
+  let wordPulses = 0;
+  let lastRec = null;
+
+  class FakeUtterance {
+    constructor(text) {
+      this.text = text;
+      this.pitch = 1;
+      this.rate = 1;
+      this.volume = 1;
+      this.voice = null;
+      this.lang = '';
+      this.onend = null;
+      this.onerror = null;
+      this.onboundary = null;
+    }
+  }
+
+  class FakeRecognition {
+    constructor() {
+      lastRec = this;
+      this.lang = '';
+      this.continuous = false;
+      this.interimResults = false;
+      this.maxAlternatives = 1;
+      this.onresult = null;
+      this.onerror = null;
+      this.onend = null;
+    }
+    start() {}
+    stop() {
+      this.onend?.();
+    }
+    abort() {}
+  }
+
+  const fakeWin = {
+    navigator: { language: 'en-US' },
+    SpeechRecognition: FakeRecognition,
+    SpeechSynthesisUtterance: FakeUtterance,
+    speechSynthesis: {
+      getVoices: () => [{ name: 'Samantha', lang: 'en-US' }],
+      speak(u) {
+        if (!u.text) return;
+        spoken.push(u);
+      },
+      cancel() {},
+    },
+    setTimeout(fn, ms) {
+      if (ms === 0) fn();
+      return 1;
+    },
+    clearTimeout() {},
+  };
+
+  const ctrl = createSpeechController({
+    win: fakeWin,
+    speakDelayMs: 0,
+    onState: (s) => states.push(s),
+    onWord: () => {
+      wordPulses += 1;
+    },
+    onError: (code, msg) => errors.push({ code, msg }),
+  });
+
+  ctrl.toggle();
+  assert.equal(ctrl.getState(), 'listening');
+
+  lastRec.onresult({
+    results: [
+      Object.assign([{ transcript: 'hi bibi' }], { isFinal: true }),
+    ],
+  });
+  lastRec.onend();
+
+  assert.equal(ctrl.getState(), 'speaking');
+  assert.equal(spoken.length, 1);
+  assert.equal(spoken[0].text, 'hi bibi');
+  assert.equal(spoken[0].voice.name, 'Samantha');
+  assert.ok(spoken[0].pitch >= 1.5);
+
+  spoken[0].onboundary();
+  assert.equal(wordPulses, 1);
+  spoken[0].onend();
+  assert.equal(ctrl.getState(), 'idle');
+
+  // Interrupting speaking returns straight to listening
+  ctrl.speak('long sentence');
+  assert.equal(ctrl.getState(), 'speaking');
+  ctrl.toggle();
+  assert.equal(ctrl.getState(), 'listening');
+
+  // Permission denial surfaces structured error
+  lastRec.onerror({ error: 'not-allowed' });
+  assert.equal(ctrl.getState(), 'idle');
+  assert.equal(errors[0].code, 'not-allowed');
+  assert.deepEqual(states, [
+    'listening',
+    'speaking',
+    'idle',
+    'speaking',
+    'idle',
+    'listening',
+    'idle',
+  ]);
+
+  ctrl.dispose();
+});
+
+test('static hosting assets and relative paths are intact', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  assert.match(html, /href="\.\/styles\.css"/);
+  assert.match(html, /src="\.\/app\.js"/);
+  assert.ok(fs.existsSync(path.join(ROOT, '.nojekyll')));
+  assert.ok(fs.existsSync(path.join(ROOT, 'vercel.json')));
+  assert.ok(fs.existsSync(path.join(ROOT, 'teddy.js')));
+  assert.ok(fs.existsSync(path.join(ROOT, 'styles.css')));
+  assert.ok(fs.existsSync(path.join(ROOT, 'app.js')));
+});
