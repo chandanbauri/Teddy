@@ -51,6 +51,45 @@ function createHeartGeometry(scale = 0.14, depth = 0.025) {
   return geo;
 }
 
+function createTaperedTube(points, radiusFn, tubularSegments = 24, radialSegments = 12) {
+  const curve = new THREE.CatmullRomCurve3(points);
+  const geo = new THREE.TubeGeometry(curve, tubularSegments, 1, radialSegments, false);
+  const pos = geo.attributes.position;
+
+  for (let i = 0; i <= tubularSegments; i += 1) {
+    const u = i / tubularSegments;
+    const center = curve.getPointAt(u);
+    const r = radiusFn(u);
+    for (let j = 0; j <= radialSegments; j += 1) {
+      const idx = i * (radialSegments + 1) + j;
+      pos.setXYZ(
+        idx,
+        center.x + (pos.getX(idx) - center.x) * r,
+        center.y + (pos.getY(idx) - center.y) * r,
+        center.z + (pos.getZ(idx) - center.z) * r,
+      );
+    }
+  }
+
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function createHornSpiralGeometry(height = 0.5, baseRadius = 0.108) {
+  const pts = [];
+  const steps = 42;
+  const turns = 2.6;
+  for (let i = 0; i <= steps; i += 1) {
+    const t = i / steps;
+    const angle = t * Math.PI * 2 * turns;
+    const y = t * (height - 0.05);
+    const coneRadius = baseRadius * ((0.47 - y) / height);
+    const r = Math.max(0.006, coneRadius + 0.004);
+    pts.push(new THREE.Vector3(Math.cos(angle) * r, y, Math.sin(angle) * r));
+  }
+  return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 48, 0.014, 8, false);
+}
+
 function createShadowTexture() {
   const canvas = document.createElement('canvas');
   canvas.width = 128;
@@ -59,8 +98,8 @@ function createShadowTexture() {
   if (!ctx) return null;
 
   const grad = ctx.createRadialGradient(64, 64, 8, 64, 64, 62);
-  grad.addColorStop(0, 'rgba(255, 79, 147, 0.42)');
-  grad.addColorStop(0.55, 'rgba(18, 8, 16, 0.48)');
+  grad.addColorStop(0, 'rgba(255, 79, 147, 0.45)');
+  grad.addColorStop(0.55, 'rgba(18, 8, 16, 0.5)');
   grad.addColorStop(1, 'rgba(10, 5, 9, 0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 128, 128);
@@ -71,45 +110,45 @@ function buildUnicorn(plushBump) {
   const root = new THREE.Group();
 
   const pinkPlush = new THREE.MeshStandardMaterial({
-    color: 0xff84b5,
-    roughness: 0.92,
+    color: 0xff82b4,
+    roughness: 0.9,
     metalness: 0.0,
     bumpMap: plushBump,
-    bumpScale: 0.015,
+    bumpScale: 0.014,
   });
 
   const softPink = new THREE.MeshStandardMaterial({
-    color: 0xffcde0,
-    roughness: 0.9,
+    color: 0xffd2e5,
+    roughness: 0.88,
     metalness: 0.0,
     bumpMap: plushBump,
     bumpScale: 0.01,
   });
 
   const blackVelvet = new THREE.MeshStandardMaterial({
-    color: 0x181119,
-    roughness: 0.76,
-    metalness: 0.04,
+    color: 0x171019,
+    roughness: 0.72,
+    metalness: 0.05,
     bumpMap: plushBump,
     bumpScale: 0.01,
   });
 
   const hotPink = new THREE.MeshStandardMaterial({
-    color: 0xff3d8e,
-    roughness: 0.42,
-    metalness: 0.06,
+    color: 0xff3b8d,
+    roughness: 0.38,
+    metalness: 0.08,
   });
 
   const hornMat = new THREE.MeshStandardMaterial({
-    color: 0xffd6ea,
-    emissive: 0x3b0d24,
-    roughness: 0.25,
-    metalness: 0.22,
+    color: 0xffeaf4,
+    emissive: 0x541334,
+    roughness: 0.2,
+    metalness: 0.25,
   });
 
   const eyeGloss = new THREE.MeshStandardMaterial({
     color: 0x090609,
-    roughness: 0.08,
+    roughness: 0.07,
     metalness: 0.1,
   });
 
@@ -117,7 +156,7 @@ function buildUnicorn(plushBump) {
   const blushMat = new THREE.MeshBasicMaterial({
     color: 0xff4590,
     transparent: true,
-    opacity: 0.44,
+    opacity: 0.46,
   });
 
   const turfMat = new THREE.MeshStandardMaterial({
@@ -126,154 +165,217 @@ function buildUnicorn(plushBump) {
   });
 
   const grassMat = new THREE.MeshStandardMaterial({
-    color: 0x5cc98f,
-    roughness: 0.78,
+    color: 0x62cf93,
+    roughness: 0.74,
   });
 
-  // Torso (slightly angled 3/4 inside scene so tail & horn are both visible)
+  // Torso
   const torso = new THREE.Group();
   torso.position.set(0, -0.14, 0);
   root.add(torso);
 
-  const bodyMesh = new THREE.Mesh(new THREE.SphereGeometry(0.46, 32, 24), pinkPlush);
-  bodyMesh.scale.set(0.92, 0.94, 1.32);
+  const bodyMesh = new THREE.Mesh(new THREE.SphereGeometry(0.47, 32, 24), pinkPlush);
+  bodyMesh.scale.set(0.9, 0.92, 1.32);
   torso.add(bodyMesh);
 
   const tummyPatch = new THREE.Mesh(new THREE.SphereGeometry(0.32, 24, 18), softPink);
-  tummyPatch.scale.set(0.9, 0.65, 1.35);
+  tummyPatch.scale.set(0.88, 0.64, 1.32);
   tummyPatch.position.set(0, -0.22, 0.02);
   torso.add(tummyPatch);
 
-  // Cute black & pink heart cutie mark on visible flank (+X)
-  const cutieBack = new THREE.Mesh(createHeartGeometry(0.14, 0.02), blackVelvet);
+  // Heart cutie mark on visible flank (+X)
+  const cutieBack = new THREE.Mesh(createHeartGeometry(0.15, 0.02), blackVelvet);
   cutieBack.rotation.y = Math.PI / 2;
-  cutieBack.position.set(0.4, 0.03, -0.16);
+  cutieBack.position.set(0.4, 0.04, -0.14);
   torso.add(cutieBack);
 
-  const cutieGem = new THREE.Mesh(createHeartGeometry(0.068, 0.018), hotPink);
+  const cutieGem = new THREE.Mesh(createHeartGeometry(0.075, 0.018), hotPink);
   cutieGem.rotation.y = Math.PI / 2;
-  cutieGem.position.set(0.425, 0.035, -0.16);
+  cutieGem.position.set(0.425, 0.045, -0.14);
   torso.add(cutieGem);
 
-  // 4 chubby plush legs with black hooves
+  // Chubby plush legs with rounded black hooves
   function makeLeg(x, z) {
     const pivot = new THREE.Group();
-    pivot.position.set(x, -0.22, z);
+    pivot.position.set(x, -0.2, z);
     torso.add(pivot);
 
-    const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.125, 0.26, 10, 16), pinkPlush);
-    leg.position.set(0, -0.2, 0);
+    const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.135, 0.24, 10, 16), pinkPlush);
+    leg.position.set(0, -0.19, 0);
     pivot.add(leg);
 
-    const hoof = new THREE.Mesh(new THREE.CylinderGeometry(0.122, 0.136, 0.12, 18), blackVelvet);
-    hoof.position.set(0, -0.36, 0);
+    const hoof = new THREE.Mesh(new THREE.SphereGeometry(0.148, 20, 16), blackVelvet);
+    hoof.scale.set(1.02, 0.72, 1.08);
+    hoof.position.set(0, -0.35, 0.01);
     pivot.add(hoof);
+
+    const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.125, 0.016, 8, 18), hotPink);
+    cuff.rotation.x = Math.PI / 2;
+    cuff.position.set(0, -0.27, 0);
+    pivot.add(cuff);
 
     return pivot;
   }
 
-  const frontLeftLeg = makeLeg(-0.23, 0.34);
-  const frontRightLeg = makeLeg(0.23, 0.34);
-  const backLeftLeg = makeLeg(-0.24, -0.34);
-  const backRightLeg = makeLeg(0.24, -0.34);
+  const frontLeftLeg = makeLeg(-0.23, 0.35);
+  const frontRightLeg = makeLeg(0.23, 0.35);
+  const backLeftLeg = makeLeg(-0.24, -0.35);
+  const backRightLeg = makeLeg(0.24, -0.35);
 
-  // Fluffy wagging tail sweeping out visibly to the side
+  // Flowing S-curved pink & black plush tail sweeping visibly out to the side
   const tailPivot = new THREE.Group();
-  tailPivot.position.set(0, 0.08, -0.55);
+  tailPivot.position.set(0, 0.08, -0.56);
   torso.add(tailPivot);
 
-  [
-    { pos: [0.06, 0.06, -0.06], r: 0.13, mat: blackVelvet },
-    { pos: [0.16, 0.12, -0.17], r: 0.15, mat: hotPink },
-    { pos: [0.27, 0.07, -0.27], r: 0.14, mat: blackVelvet },
-    { pos: [0.35, -0.04, -0.34], r: 0.115, mat: softPink },
-  ].forEach(({ pos, r, mat }) => {
-    const tuft = new THREE.Mesh(new THREE.SphereGeometry(r, 16, 14), mat);
-    tuft.scale.set(0.95, 1.08, 1.18);
-    tuft.position.set(...pos);
-    tailPivot.add(tuft);
+  const tailStrands = [
+    {
+      points: [
+        new THREE.Vector3(0, 0, 0.05),
+        new THREE.Vector3(0.14, 0.14, -0.16),
+        new THREE.Vector3(0.32, 0.04, -0.36),
+        new THREE.Vector3(0.42, -0.22, -0.42),
+      ],
+      radius: (u) => (0.075 + 0.085 * Math.sin(u * Math.PI)) * (1 - u * u),
+      mat: blackVelvet,
+    },
+    {
+      points: [
+        new THREE.Vector3(0.03, 0.03, 0.04),
+        new THREE.Vector3(0.2, 0.2, -0.12),
+        new THREE.Vector3(0.39, 0.1, -0.3),
+        new THREE.Vector3(0.48, -0.12, -0.36),
+      ],
+      radius: (u) => (0.06 + 0.075 * Math.sin(u * Math.PI)) * (1 - u * u),
+      mat: hotPink,
+    },
+    {
+      points: [
+        new THREE.Vector3(-0.02, -0.02, 0.04),
+        new THREE.Vector3(0.1, 0.05, -0.18),
+        new THREE.Vector3(0.25, -0.08, -0.36),
+        new THREE.Vector3(0.32, -0.28, -0.44),
+      ],
+      radius: (u) => (0.05 + 0.06 * Math.sin(u * Math.PI)) * (1 - u * u),
+      mat: softPink,
+    },
+  ];
+  tailStrands.forEach(({ points, radius, mat }) => {
+    tailPivot.add(new THREE.Mesh(createTaperedTube(points, radius), mat));
   });
 
-  // Neck & Mane
+  // Neck & flowing sculpted mane
   const neckPivot = new THREE.Group();
-  neckPivot.position.set(0, 0.2, 0.34);
+  neckPivot.position.set(0, 0.22, 0.34);
   torso.add(neckPivot);
 
-  const neckMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.18, 0.26, 12, 18), pinkPlush);
-  neckMesh.position.set(0, 0.16, 0.05);
-  neckMesh.rotation.x = 0.22;
+  const neckMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.185, 0.28, 12, 18), pinkPlush);
+  neckMesh.position.set(0, 0.16, 0.04);
+  neckMesh.rotation.x = 0.16;
   neckPivot.add(neckMesh);
 
-  // Alternating pink & black plush mane tufts down the neck
-  [
-    { y: 0.3, z: -0.14, r: 0.115, mat: hotPink },
-    { y: 0.18, z: -0.15, r: 0.11, mat: blackVelvet },
-    { y: 0.06, z: -0.14, r: 0.1, mat: softPink },
-  ].forEach(({ y, z, r, mat }) => {
-    const curl = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 12), mat);
-    curl.position.set(0, y, z);
-    neckPivot.add(curl);
+  const neckManeLocks = [
+    {
+      points: [
+        new THREE.Vector3(0, 0.42, -0.12),
+        new THREE.Vector3(0.06, 0.28, -0.22),
+        new THREE.Vector3(0.14, 0.1, -0.22),
+        new THREE.Vector3(0.16, -0.04, -0.16),
+      ],
+      radius: (u) => (0.068 + 0.055 * Math.sin(u * Math.PI)) * (1 - u * u),
+      mat: blackVelvet,
+    },
+    {
+      points: [
+        new THREE.Vector3(-0.03, 0.4, -0.14),
+        new THREE.Vector3(-0.05, 0.24, -0.25),
+        new THREE.Vector3(0.02, 0.06, -0.26),
+        new THREE.Vector3(0.08, -0.06, -0.2),
+      ],
+      radius: (u) => (0.058 + 0.05 * Math.sin(u * Math.PI)) * (1 - u * u),
+      mat: hotPink,
+    },
+  ];
+  neckManeLocks.forEach(({ points, radius, mat }) => {
+    neckPivot.add(new THREE.Mesh(createTaperedTube(points, radius), mat));
   });
 
   // Head
   const headPivot = new THREE.Group();
-  headPivot.position.set(0, 0.34, 0.12);
+  headPivot.position.set(0, 0.36, 0.08);
   neckPivot.add(headPivot);
 
-  const headMesh = new THREE.Mesh(new THREE.SphereGeometry(0.42, 32, 24), pinkPlush);
-  headMesh.scale.set(0.98, 0.94, 1.06);
+  const headMesh = new THREE.Mesh(new THREE.SphereGeometry(0.43, 32, 24), pinkPlush);
+  headMesh.scale.set(0.98, 0.94, 1.05);
   headPivot.add(headMesh);
 
-  // Forelock curls + top mane
-  const forelockMain = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 14), blackVelvet);
-  forelockMain.scale.set(1.1, 0.85, 1.05);
-  forelockMain.position.set(-0.07, 0.36, 0.14);
-  headPivot.add(forelockMain);
+  // Sweeping forelock mane curl draping next to horn
+  headPivot.add(
+    new THREE.Mesh(
+      createTaperedTube(
+        [
+          new THREE.Vector3(0, 0.38, 0.02),
+          new THREE.Vector3(-0.14, 0.36, 0.18),
+          new THREE.Vector3(-0.24, 0.24, 0.28),
+          new THREE.Vector3(-0.27, 0.1, 0.26),
+        ],
+        (u) => (0.062 + 0.05 * Math.sin(u * Math.PI)) * (1 - u * u),
+      ),
+      blackVelvet,
+    ),
+  );
+  headPivot.add(
+    new THREE.Mesh(
+      createTaperedTube(
+        [
+          new THREE.Vector3(0.04, 0.39, -0.02),
+          new THREE.Vector3(0.16, 0.35, 0.14),
+          new THREE.Vector3(0.24, 0.23, 0.22),
+        ],
+        (u) => (0.052 + 0.04 * Math.sin(u * Math.PI)) * (1 - u * u),
+      ),
+      hotPink,
+    ),
+  );
 
-  const forelockPink = new THREE.Mesh(new THREE.SphereGeometry(0.095, 14, 12), hotPink);
-  forelockPink.position.set(0.08, 0.37, 0.08);
-  headPivot.add(forelockPink);
-
-  const crownMane = new THREE.Mesh(new THREE.SphereGeometry(0.12, 14, 12), blackVelvet);
-  crownMane.position.set(0, 0.24, -0.34);
-  headPivot.add(crownMane);
-
-  // Sparkly plush unicorn horn with spiral bands
+  // Prominent pearlescent unicorn horn with continuous spiral ribbon
   const hornGroup = new THREE.Group();
-  hornGroup.position.set(0, 0.35, 0.25);
-  hornGroup.rotation.x = 0.45;
+  hornGroup.position.set(0, 0.36, 0.23);
+  hornGroup.rotation.x = 0.36;
   headPivot.add(hornGroup);
 
-  const hornCone = new THREE.Mesh(new THREE.ConeGeometry(0.088, 0.42, 20), hornMat);
-  hornCone.position.set(0, 0.18, 0);
+  const hornCone = new THREE.Mesh(new THREE.ConeGeometry(0.108, 0.5, 24), hornMat);
+  hornCone.position.set(0, 0.22, 0);
   hornGroup.add(hornCone);
 
-  [
-    { y: 0.06, r: 0.068, mat: hotPink },
-    { y: 0.16, r: 0.05, mat: blackVelvet },
-    { y: 0.26, r: 0.032, mat: hotPink },
-  ].forEach(({ y, r, mat }) => {
-    const band = new THREE.Mesh(new THREE.TorusGeometry(r, 0.011, 8, 18), mat);
-    band.rotation.x = Math.PI / 2 + 0.18;
-    band.position.set(0, y, 0);
-    hornGroup.add(band);
-  });
+  const hornTip = new THREE.Mesh(new THREE.SphereGeometry(0.022, 12, 12), hornMat);
+  hornTip.position.set(0, 0.46, 0);
+  hornGroup.add(hornTip);
 
-  // Pointy unicorn ears
+  const hornSpiral = new THREE.Mesh(createHornSpiralGeometry(0.5, 0.108), hotPink);
+  hornGroup.add(hornSpiral);
+
+  const hornBaseCollar = new THREE.Mesh(
+    new THREE.TorusGeometry(0.105, 0.02, 10, 22),
+    blackVelvet,
+  );
+  hornBaseCollar.rotation.x = Math.PI / 2;
+  hornGroup.add(hornBaseCollar);
+
+  // Pointy plush unicorn ears
   function makeEar(side) {
     const pivot = new THREE.Group();
-    pivot.position.set(side * 0.25, 0.32, 0.04);
+    pivot.position.set(side * 0.25, 0.33, 0.03);
     pivot.rotation.z = side * -0.45;
     headPivot.add(pivot);
 
-    const outer = new THREE.Mesh(new THREE.ConeGeometry(0.105, 0.26, 16), pinkPlush);
+    const outer = new THREE.Mesh(new THREE.ConeGeometry(0.115, 0.28, 16), pinkPlush);
     outer.scale.set(1, 1, 0.55);
-    outer.position.set(0, 0.1, 0);
+    outer.position.set(0, 0.11, 0);
     pivot.add(outer);
 
-    const inner = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.17, 14), blackVelvet);
+    const inner = new THREE.Mesh(new THREE.ConeGeometry(0.072, 0.18, 14), blackVelvet);
     inner.scale.set(1, 1, 0.45);
-    inner.position.set(0, 0.08, 0.035);
+    inner.position.set(0, 0.09, 0.036);
     pivot.add(inner);
 
     return pivot;
@@ -281,29 +383,29 @@ function buildUnicorn(plushBump) {
   const leftEar = makeEar(-1);
   const rightEar = makeEar(1);
 
-  // Cute muzzle, nostrils, smile, and animated chewing/speaking mouth
-  const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.225, 24, 18), softPink);
-  muzzle.scale.set(1.06, 0.84, 1.05);
-  muzzle.position.set(0, -0.09, 0.37);
+  // Sculpted plush muzzle, nostrils, smile, and animated chewing/speaking mouth
+  const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.215, 24, 18), softPink);
+  muzzle.scale.set(0.96, 0.8, 1.15);
+  muzzle.position.set(0, -0.075, 0.375);
   headPivot.add(muzzle);
 
   [-1, 1].forEach((side) => {
     const nostril = new THREE.Mesh(new THREE.SphereGeometry(0.016, 10, 10), blackVelvet);
     nostril.scale.set(0.8, 1.1, 0.6);
-    nostril.position.set(side * 0.055, -0.045, 0.595);
+    nostril.position.set(side * 0.052, -0.035, 0.61);
     headPivot.add(nostril);
 
     const arc = new THREE.Mesh(
-      new THREE.TorusGeometry(0.038, 0.011, 8, 14, Math.PI * 0.85),
+      new THREE.TorusGeometry(0.036, 0.011, 8, 14, Math.PI * 0.85),
       blackVelvet,
     );
-    arc.position.set(side * 0.036, -0.115, 0.598);
+    arc.position.set(side * 0.035, -0.098, 0.615);
     arc.rotation.z = Math.PI + side * 0.2;
     headPivot.add(arc);
   });
 
   const mouthPivot = new THREE.Group();
-  mouthPivot.position.set(0, -0.142, 0.585);
+  mouthPivot.position.set(0, -0.125, 0.6);
   mouthPivot.scale.set(1, 0.04, 1);
   headPivot.add(mouthPivot);
 
@@ -320,33 +422,33 @@ function buildUnicorn(plushBump) {
   // Glossy eyes with catchlights, eyelashes, and cheek blush
   function makeEye(side) {
     const eyeGroup = new THREE.Group();
-    eyeGroup.position.set(side * 0.215, 0.08, 0.348);
-    eyeGroup.rotation.y = side * 0.48;
+    eyeGroup.position.set(side * 0.215, 0.08, 0.358);
+    eyeGroup.rotation.y = side * 0.46;
     headPivot.add(eyeGroup);
 
-    const orb = new THREE.Mesh(new THREE.SphereGeometry(0.074, 20, 16), eyeGloss);
+    const orb = new THREE.Mesh(new THREE.SphereGeometry(0.078, 20, 16), eyeGloss);
     orb.scale.set(0.95, 1.12, 0.58);
     eyeGroup.add(orb);
 
-    const sparkMain = new THREE.Mesh(new THREE.SphereGeometry(0.018, 10, 10), catchlightMat);
-    sparkMain.position.set(0.018, 0.028, 0.036);
+    const sparkMain = new THREE.Mesh(new THREE.SphereGeometry(0.019, 10, 10), catchlightMat);
+    sparkMain.position.set(0.02, 0.03, 0.038);
     eyeGroup.add(sparkMain);
 
-    const sparkTiny = new THREE.Mesh(new THREE.SphereGeometry(0.009, 8, 8), catchlightMat);
-    sparkTiny.position.set(-0.016, -0.02, 0.038);
+    const sparkTiny = new THREE.Mesh(new THREE.SphereGeometry(0.01, 8, 8), catchlightMat);
+    sparkTiny.position.set(-0.016, -0.02, 0.04);
     eyeGroup.add(sparkTiny);
 
     [0, 1].forEach((idx) => {
-      const lash = new THREE.Mesh(new THREE.CapsuleGeometry(0.007, 0.038, 6, 8), blackVelvet);
-      lash.position.set(side * (0.056 + idx * 0.014), 0.062 - idx * 0.028, 0.018);
+      const lash = new THREE.Mesh(new THREE.CapsuleGeometry(0.007, 0.04, 6, 8), blackVelvet);
+      lash.position.set(side * (0.058 + idx * 0.015), 0.064 - idx * 0.028, 0.02);
       lash.rotation.z = side * -(0.72 + idx * 0.35);
       eyeGroup.add(lash);
     });
 
-    const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.078, 14, 12), blushMat);
+    const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.08, 14, 12), blushMat);
     cheek.scale.set(1.25, 0.72, 0.25);
-    cheek.position.set(side * 0.295, -0.04, 0.305);
-    cheek.rotation.y = side * 0.65;
+    cheek.position.set(side * 0.3, -0.045, 0.315);
+    cheek.rotation.y = side * 0.64;
     headPivot.add(cheek);
 
     return eyeGroup;
@@ -354,9 +456,9 @@ function buildUnicorn(plushBump) {
   const leftEye = makeEye(-1);
   const rightEye = makeEye(1);
 
-  // Enchanted grass tuft right in front of hooves for the 10s eat-grass animation
+  // Meadow grass tuft right in front of hooves for the 10s eat-grass animation
   const grassGroup = new THREE.Group();
-  grassGroup.position.set(0, -0.78, 0.68);
+  grassGroup.position.set(0, -0.8, 0.72);
   root.add(grassGroup);
 
   const turf = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.33, 0.045, 20), turfMat);
@@ -367,21 +469,21 @@ function buildUnicorn(plushBump) {
     const angle = (i / 11) * Math.PI * 2;
     const dist = 0.04 + (i % 3) * 0.065;
     const blade = new THREE.Mesh(
-      new THREE.ConeGeometry(0.032, 0.28 + (i % 3) * 0.04, 8),
+      new THREE.ConeGeometry(0.034, 0.32 + (i % 3) * 0.045, 8),
       grassMat,
     );
-    blade.position.set(Math.cos(angle) * dist, 0.14, Math.sin(angle) * dist);
-    blade.rotation.z = -Math.cos(angle) * 0.28;
-    blade.rotation.x = Math.sin(angle) * 0.28;
+    blade.position.set(Math.cos(angle) * dist, 0.16, Math.sin(angle) * dist);
+    blade.rotation.z = -Math.cos(angle) * 0.26;
+    blade.rotation.x = Math.sin(angle) * 0.26;
     blade.userData.baseRotZ = blade.rotation.z;
     grassGroup.add(blade);
     grassBlades.push(blade);
   }
 
   [
-    [-0.12, 0.14, 0.08],
-    [0.14, 0.13, -0.06],
-    [0.02, 0.15, 0.15],
+    [-0.12, 0.16, 0.08],
+    [0.14, 0.15, -0.06],
+    [0.02, 0.17, 0.15],
   ].forEach((pos) => {
     const flower = new THREE.Mesh(new THREE.SphereGeometry(0.028, 10, 10), hotPink);
     flower.position.set(...pos);
@@ -412,17 +514,17 @@ function buildSparkles(count) {
   const speeds = new Float32Array(count);
   for (let i = 0; i < count; i += 1) {
     const angle = (i / count) * Math.PI * 2;
-    const radius = 1.25 + (i % 5) * 0.28;
+    const radius = 1.15 + (i % 5) * 0.26;
     positions[i * 3] = Math.cos(angle) * radius;
-    positions[i * 3 + 1] = -1.2 + ((i * 0.37) % 2.8);
-    positions[i * 3 + 2] = -0.8 + Math.sin(angle) * 0.8;
+    positions[i * 3 + 1] = -1.1 + ((i * 0.37) % 2.6);
+    positions[i * 3 + 2] = -0.7 + Math.sin(angle) * 0.7;
     speeds[i] = 0.16 + (i % 4) * 0.06;
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   const mat = new THREE.PointsMaterial({
     color: 0xffa6cf,
-    size: 0.065,
+    size: 0.06,
     transparent: true,
     opacity: 0.68,
     depthWrite: false,
@@ -449,27 +551,27 @@ export function createUnicornScene(canvas, { onPoke, onActionChange } = {}) {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.06;
+  renderer.toneMappingExposure = 1.08;
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 30);
 
-  scene.add(new THREE.HemisphereLight(0xffe3ef, 0x1b0b16, 1.45));
+  scene.add(new THREE.HemisphereLight(0xffe6f2, 0x1b0b16, 1.5));
 
-  const keyLight = new THREE.DirectionalLight(0xfff5f9, 1.85);
+  const keyLight = new THREE.DirectionalLight(0xfff5f9, 1.9);
   keyLight.position.set(2.4, 3.6, 4.2);
   scene.add(keyLight);
 
-  const rimLight = new THREE.DirectionalLight(0xff4f9a, 1.65);
+  const rimLight = new THREE.DirectionalLight(0xff4f9a, 1.75);
   rimLight.position.set(-2.8, 1.8, -2.5);
   scene.add(rimLight);
 
-  const fillLight = new THREE.PointLight(0xff9ec7, 0.9, 10);
+  const fillLight = new THREE.PointLight(0xff9ec7, 0.95, 10);
   fillLight.position.set(0, -1.2, 2.6);
   scene.add(fillLight);
 
   const unicorn = buildUnicorn(createPlushBumpTexture());
-  const BASE_YAW = -0.46;
+  const BASE_YAW = -0.58;
   unicorn.root.rotation.y = BASE_YAW;
   scene.add(unicorn.root);
 
@@ -482,7 +584,7 @@ export function createUnicornScene(canvas, { onPoke, onActionChange } = {}) {
     }),
   );
   shadowDisc.rotation.x = -Math.PI / 2;
-  shadowDisc.position.set(0, -0.79, 0.1);
+  shadowDisc.position.set(0, -0.81, 0.1);
   scene.add(shadowDisc);
 
   const sparkles = buildSparkles(26);
@@ -518,10 +620,11 @@ export function createUnicornScene(canvas, { onPoke, onActionChange } = {}) {
     camera.aspect = aspect;
     camera.updateProjectionMatrix();
 
+    // Frame the unicorn prominently above mobile controls.
     const halfFov = THREE.MathUtils.degToRad(camera.fov * 0.5);
-    const minDistForWidth = 1.42 / (Math.tan(halfFov) * Math.min(aspect, 1));
-    camera.position.set(0, 0.35, Math.max(4.7, minDistForWidth));
-    camera.lookAt(0, aspect < 0.8 ? -0.14 : -0.05, 0);
+    const minDistForWidth = 0.96 / (Math.tan(halfFov) * Math.min(aspect, 1));
+    camera.position.set(0, 0.24, Math.max(3.35, minDistForWidth));
+    camera.lookAt(0, aspect < 0.8 ? -0.15 : -0.02, 0);
   }
 
   resize();
@@ -648,7 +751,7 @@ export function createUnicornScene(canvas, { onPoke, onActionChange } = {}) {
       : Math.sin(elapsed * (isSpeaking ? 7.2 : 2.2)) * (isSpeaking ? 0.032 : 0.014);
     const torsoTargetY = -0.14 - 0.03 * action.grazeDown + bob + Math.abs(bounceWave) * 0.04;
     unicorn.torso.position.y = damp(unicorn.torso.position.y, torsoTargetY, 9, dt);
-    unicorn.torso.rotation.x = damp(unicorn.torso.rotation.x, 0.1 * action.grazeDown, 8, dt);
+    unicorn.torso.rotation.x = damp(unicorn.torso.rotation.x, 0.08 * action.grazeDown, 8, dt);
 
     unicorn.root.rotation.y = damp(unicorn.root.rotation.y, BASE_YAW + lookX * 0.45, 5, dt);
 
@@ -657,10 +760,10 @@ export function createUnicornScene(canvas, { onPoke, onActionChange } = {}) {
 
     // Neck bends forward gracefully to graze; head turns gently toward user otherwise
     const munchNod = action.chewPhase > 0 && !quiet ? Math.sin(elapsed * 13) * 0.08 : 0;
-    const neckTargetX = 1.12 * action.grazeDown + (isAttentive ? -0.05 : 0);
+    const neckTargetX = 1.15 * action.grazeDown + (isAttentive ? -0.05 : 0);
     unicorn.neckPivot.rotation.x = damp(unicorn.neckPivot.rotation.x, neckTargetX, 7, dt);
 
-    const headLookYaw = 0.34 * (1 - action.grazeDown) + lookX * 0.75;
+    const headLookYaw = 0.38 * (1 - action.grazeDown) + lookX * 0.75;
     const headPitch =
       0.2 * action.grazeDown +
       munchNod +
@@ -683,9 +786,9 @@ export function createUnicornScene(canvas, { onPoke, onActionChange } = {}) {
 
     // Continuous happy tail wag (speeds up on tap/wag, speaking, or eating grass)
     const wagSpeed = action.wagWeight > 0.05 ? 14.5 : isSpeaking ? 8.2 : action.isEating ? 6.5 : 3.4;
-    const wagAmp = action.wagWeight > 0.05 ? 0.62 : isSpeaking ? 0.38 : action.isEating ? 0.32 : 0.2;
+    const wagAmp = action.wagWeight > 0.05 ? 0.62 : isSpeaking ? 0.38 : action.isEating ? 0.32 : 0.22;
     const tailYaw = quiet ? 0 : Math.sin(elapsed * wagSpeed) * wagAmp;
-    const tailLift = quiet ? 0 : Math.abs(Math.sin(elapsed * wagSpeed)) * (wagAmp * 0.35);
+    const tailLift = quiet ? 0 : Math.abs(Math.sin(elapsed * wagSpeed)) * (wagAmp * 0.32);
     unicorn.tailPivot.rotation.y = damp(unicorn.tailPivot.rotation.y, tailYaw, 12, dt);
     unicorn.tailPivot.rotation.x = damp(unicorn.tailPivot.rotation.x, tailLift, 12, dt);
 
