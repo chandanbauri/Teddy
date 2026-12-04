@@ -60,6 +60,9 @@ const ROBOTIC_OR_DEEP_HINTS = [
   'rishi',
 ];
 
+const MAX_CACHE_ENTRIES = 16;
+const MAX_CACHED_SAMPLES = 240000;
+
 export function normalizeTranscript(text) {
   return String(text ?? '')
     .trim()
@@ -103,6 +106,19 @@ export function pickChildishVoice(voices, preferredLang = 'en-US') {
   return best;
 }
 
+function mergeSampleChunks(chunks) {
+  if (chunks.length === 1) return chunks[0];
+  let totalLength = 0;
+  for (const c of chunks) totalLength += c.length;
+  const merged = new Float32Array(totalLength);
+  let offset = 0;
+  for (const c of chunks) {
+    merged.set(c, offset);
+    offset += c.length;
+  }
+  return merged;
+}
+
 function createKokoroEngine(win, { onEngineStatus } = {}) {
   const AudioCtx = win.AudioContext || win.webkitAudioContext;
   if (!win.Worker || !AudioCtx) return null;
@@ -121,6 +137,7 @@ function createKokoroEngine(win, { onEngineStatus } = {}) {
   let failed = false;
   let nextId = 1;
   const pending = new Map();
+  const audioCache = new Map();
 
   function rejectAll(reason) {
     for (const entry of pending.values()) {
@@ -149,10 +166,29 @@ function createKokoroEngine(win, { onEngineStatus } = {}) {
       rejectAll(msg.message || 'Neural voice failed to load.');
       return;
     }
-    if (msg.type === 'audio' && pending.has(msg.id)) {
+    if (msg.type === 'chunk' && pending.has(msg.id)) {
+      const entry = pending.get(msg.id);
+      entry.chunks.push(msg.samples);
+      entry.samplingRate = msg.samplingRate;
+      entry.onChunk?.({ samples: msg.samples, samplingRate: msg.samplingRate });
+      return;
+    }
+    if (msg.type === 'done' && pending.has(msg.id)) {
       const entry = pending.get(msg.id);
       pending.delete(msg.id);
-      entry.resolve({ samples: msg.samples, samplingRate: msg.samplingRate });
+      if (entry.chunks.length > 0) {
+        const merged = mergeSampleChunks(entry.chunks);
+        if (merged.length <= MAX_CACHED_SAMPLES) {
+          if (audioCache.size >= MAX_CACHE_ENTRIES) {
+            audioCache.delete(audioCache.keys().next().value);
+          }
+          audioCache.set(entry.cacheKey, {
+            samples: merged,
+            samplingRate: entry.samplingRate,
+          });
+        }
+      }
+      entry.resolve();
       return;
     }
     if (msg.type === 'error' && pending.has(msg.id)) {
@@ -174,29 +210,49 @@ function createKokoroEngine(win, { onEngineStatus } = {}) {
 
   return {
     isReady: () => ready && !failed,
-    synthesize(text) {
+    synthesizeStream(text, { onChunk } = {}) {
       if (failed) return Promise.reject(new Error('Neural engine unavailable.'));
+      const cacheKey = text.toLowerCase();
+      if (audioCache.has(cacheKey)) {
+        onChunk?.(audioCache.get(cacheKey));
+        return Promise.resolve();
+      }
       return new Promise((resolve, reject) => {
         const id = nextId;
         nextId += 1;
-        pending.set(id, { resolve, reject });
+        pending.set(id, {
+          resolve,
+          reject,
+          onChunk,
+          cacheKey,
+          chunks: [],
+          samplingRate: 24000,
+        });
         worker.postMessage({ type: 'generate', id, text, voice: 'af_bella', speed: 0.96 });
       });
     },
+    cancelAll() {
+      for (const id of pending.keys()) {
+        worker.postMessage({ type: 'cancel', id });
+      }
+      rejectAll('Cancelled');
+    },
     dispose() {
       rejectAll('Disposed');
+      audioCache.clear();
       worker.terminate();
     },
   };
 }
 
 /**
- * Coordinates SpeechRecognition (STT), 100% browser Kokoro neural TTS, and system TTS fallback.
+ * Coordinates fast-cutoff SpeechRecognition (STT), streaming Kokoro neural TTS, and system TTS fallback.
  */
 export function createSpeechController({
   win = window,
   lang = win.navigator?.language || 'en-US',
-  speakDelayMs = 120,
+  speakDelayMs = 60,
+  silenceStopMs = 950,
   neuralEngine,
   onState,
   onTranscript,
@@ -217,12 +273,15 @@ export function createSpeechController({
 
   let state = 'idle';
   let recognition = null;
+  let activeRequestStop = null;
   let activeUtterance = null;
-  let activeSource = null;
+  const activeSources = new Set();
   let audioCtx = null;
   let lipRafId = 0;
   let watchdogId = null;
   let speakTimerId = null;
+  let silenceTimerId = null;
+  let forceEndTimerId = null;
   let speakToken = 0;
   let ttsUnlocked = false;
   let cachedVoices = synth?.getVoices?.() || [];
@@ -238,7 +297,19 @@ export function createSpeechController({
     onState?.(next);
   }
 
+  function clearListenTimers() {
+    if (silenceTimerId !== null) {
+      win.clearTimeout(silenceTimerId);
+      silenceTimerId = null;
+    }
+    if (forceEndTimerId !== null) {
+      win.clearTimeout(forceEndTimerId);
+      forceEndTimerId = null;
+    }
+  }
+
   function clearTimers() {
+    clearListenTimers();
     if (watchdogId !== null) {
       win.clearTimeout(watchdogId);
       watchdogId = null;
@@ -254,9 +325,7 @@ export function createSpeechController({
       win.cancelAnimationFrame?.(lipRafId);
       lipRafId = 0;
     }
-    if (activeSource) {
-      const src = activeSource;
-      activeSource = null;
+    for (const src of activeSources) {
       src.onended = null;
       try {
         src.stop();
@@ -265,6 +334,7 @@ export function createSpeechController({
         // Ignore already-stopped AudioBufferSourceNode.
       }
     }
+    activeSources.clear();
   }
 
   function unlockTTS() {
@@ -292,6 +362,7 @@ export function createSpeechController({
   function stopSpeaking() {
     speakToken += 1;
     clearTimers();
+    engine?.cancelAll?.();
     stopAudioPlayback();
     activeUtterance = null;
     try {
@@ -303,7 +374,11 @@ export function createSpeechController({
   }
 
   function stopListening() {
-    clearTimers();
+    clearListenTimers();
+    if (activeRequestStop) {
+      activeRequestStop();
+      return;
+    }
     if (!recognition) {
       if (state === 'listening') setState('idle');
       return;
@@ -369,32 +444,23 @@ export function createSpeechController({
     }
   }
 
-  async function playNeuralSamples(samples, samplingRate, token) {
-    if (token !== speakToken) return;
+  async function playNeuralSpeech(text, token) {
     if (!audioCtx && AudioCtx) audioCtx = new AudioCtx();
     if (!audioCtx) throw new Error('AudioContext unavailable.');
     await audioCtx.resume?.();
     if (token !== speakToken) return;
 
-    const buffer = audioCtx.createBuffer(1, samples.length, samplingRate);
-    buffer.getChannelData(0).set(samples);
-
-    const source = audioCtx.createBufferSource();
-    source.buffer = buffer;
-    // Slight +2.85 semitone lift turns af_bella into a natural childish voice.
-    source.playbackRate.value = 1.18;
-
     const analyser = audioCtx.createAnalyser();
     analyser.fftSize = 256;
+    analyser.connect(audioCtx.destination);
     const wave = new Uint8Array(analyser.fftSize);
 
-    source.connect(analyser);
-    analyser.connect(audioCtx.destination);
-    activeSource = source;
-    setState('speaking');
+    let nextStartTime = 0;
+    let streamDone = false;
+    let startedAny = false;
 
     const pumpAmplitude = () => {
-      if (activeSource !== source || token !== speakToken) return;
+      if (activeSources.size === 0 || token !== speakToken) return;
       analyser.getByteTimeDomainData(wave);
       let sum = 0;
       for (let i = 0; i < wave.length; i += 1) {
@@ -406,14 +472,55 @@ export function createSpeechController({
       lipRafId = win.requestAnimationFrame?.(pumpAmplitude) || 0;
     };
 
-    source.onended = () => {
-      if (activeSource !== source) return;
-      stopAudioPlayback();
-      if (token === speakToken) setState('idle');
+    const finishIfDone = () => {
+      if (streamDone && activeSources.size === 0 && token === speakToken) {
+        stopAudioPlayback();
+        setState('idle');
+      }
     };
 
-    source.start(0);
-    pumpAmplitude();
+    const scheduleChunk = ({ samples, samplingRate }) => {
+      if (token !== speakToken || !samples?.length) return;
+      const buffer = audioCtx.createBuffer(1, samples.length, samplingRate);
+      buffer.getChannelData(0).set(samples);
+
+      const source = audioCtx.createBufferSource();
+      source.buffer = buffer;
+      // Slight +2.85 semitone lift turns af_bella into a natural childish voice.
+      source.playbackRate.value = 1.18;
+      source.connect(analyser);
+
+      const now = audioCtx.currentTime ?? 0;
+      const startAt = Math.max(now, nextStartTime);
+      const duration = buffer.duration ?? samples.length / samplingRate;
+      nextStartTime = startAt + duration / 1.18;
+
+      activeSources.add(source);
+      source.onended = () => {
+        activeSources.delete(source);
+        finishIfDone();
+      };
+
+      if (!startedAny) {
+        startedAny = true;
+        setState('speaking');
+      }
+      source.start(startAt);
+      if (!lipRafId) pumpAmplitude();
+    };
+
+    if (typeof engine.synthesizeStream === 'function') {
+      await engine.synthesizeStream(text, { onChunk: scheduleChunk });
+    } else {
+      const result = await engine.synthesize(text);
+      scheduleChunk(result);
+    }
+
+    if (!startedAny && token === speakToken) {
+      throw new Error('No audio chunks synthesized.');
+    }
+    streamDone = true;
+    finishIfDone();
   }
 
   async function speak(rawText) {
@@ -431,9 +538,7 @@ export function createSpeechController({
     if (engine?.isReady?.()) {
       setState('generating');
       try {
-        const { samples, samplingRate } = await engine.synthesize(text);
-        if (token !== speakToken) return;
-        await playNeuralSamples(samples, samplingRate, token);
+        await playNeuralSpeech(text, token);
         return;
       } catch {
         if (token !== speakToken) return;
@@ -467,11 +572,55 @@ export function createSpeechController({
     rec.maxAlternatives = 1;
 
     let latestTranscript = '';
-    let settledByError = false;
+    let settled = false;
+    let stopRequested = false;
     recognition = rec;
     setState('listening');
 
+    const settleWithSpeech = () => {
+      if (settled) return;
+      settled = true;
+      clearListenTimers();
+      if (recognition === rec) {
+        recognition = null;
+        activeRequestStop = null;
+      }
+
+      if (latestTranscript) {
+        // Kokoro worker synthesis has zero mic conflict; system TTS pauses briefly for mobile routing.
+        const delay = engine?.isReady?.() ? 0 : speakDelayMs;
+        speakTimerId = win.setTimeout(() => speak(latestTranscript), delay);
+      } else {
+        setState('idle');
+      }
+    };
+
+    const requestStop = () => {
+      if (settled || stopRequested) return;
+      stopRequested = true;
+      clearListenTimers();
+      try {
+        rec.stop();
+      } catch {
+        settleWithSpeech();
+        return;
+      }
+      // Guard against browsers that hang after rec.stop() without firing onend.
+      if (!settled) {
+        forceEndTimerId = win.setTimeout(() => {
+          try {
+            rec.abort?.();
+          } catch {
+            // Ignore abort errors.
+          }
+          settleWithSpeech();
+        }, 350);
+      }
+    };
+    activeRequestStop = requestStop;
+
     rec.onresult = (event) => {
+      if (settled) return;
       let finalText = '';
       let interimText = '';
       for (let i = 0; i < event.results.length; i += 1) {
@@ -481,14 +630,27 @@ export function createSpeechController({
         else interimText += ` ${piece}`;
       }
       latestTranscript = normalizeTranscript(`${finalText} ${interimText}`);
-      if (latestTranscript) {
-        onTranscript?.(latestTranscript, { isFinal: Boolean(finalText.trim()) });
+      if (!latestTranscript) return;
+
+      const isFinal = Boolean(finalText.trim());
+      onTranscript?.(latestTranscript, { isFinal });
+
+      if (isFinal) {
+        requestStop();
+      } else {
+        if (silenceTimerId !== null) win.clearTimeout(silenceTimerId);
+        silenceTimerId = win.setTimeout(requestStop, silenceStopMs);
       }
     };
 
     rec.onerror = (event) => {
-      settledByError = true;
-      if (recognition === rec) recognition = null;
+      if (settled) return;
+      settled = true;
+      clearListenTimers();
+      if (recognition === rec) {
+        recognition = null;
+        activeRequestStop = null;
+      }
       setState('idle');
 
       const code = event?.error || 'unknown';
@@ -506,20 +668,14 @@ export function createSpeechController({
     };
 
     rec.onend = () => {
-      if (recognition === rec) recognition = null;
-      if (settledByError) return;
-
-      if (latestTranscript) {
-        // Brief pause lets mobile browsers release mic audio routing before playback.
-        speakTimerId = win.setTimeout(() => speak(latestTranscript), speakDelayMs);
-      } else {
-        setState('idle');
-      }
+      settleWithSpeech();
     };
 
     try {
       rec.start();
     } catch {
+      settled = true;
+      clearListenTimers();
       recognition = null;
       setState('idle');
       onError?.('start-failed', 'Could not start microphone. Please try again.');

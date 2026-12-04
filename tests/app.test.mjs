@@ -275,6 +275,144 @@ test('createSpeechController uses neural Web Audio voice, lip-syncs, and falls b
   ctrl.dispose();
 });
 
+test('createSpeechController auto-stops on interim silence and streams multi-chunk audio', async () => {
+  const states = [];
+  const scheduledStarts = [];
+  const sources = [];
+  const timers = new Map();
+  let timerSeq = 1;
+  let lastRec = null;
+
+  class FakeRecognition {
+    constructor() {
+      lastRec = this;
+      this.onresult = null;
+      this.onerror = null;
+      this.onend = null;
+    }
+    start() {}
+    stop() {
+      this.onend?.();
+    }
+    abort() {}
+  }
+
+  class FakeAudioContext {
+    constructor() {
+      this.currentTime = 1.0;
+      this.destination = {};
+    }
+    resume() {
+      return Promise.resolve();
+    }
+    createBuffer(_ch, len, rate) {
+      const data = new Float32Array(len);
+      return {
+        duration: len / rate,
+        getChannelData: () => data,
+      };
+    }
+    createBufferSource() {
+      const src = {
+        buffer: null,
+        playbackRate: { value: 1 },
+        onended: null,
+        connect() {},
+        start(t) {
+          scheduledStarts.push(t);
+        },
+        stop() {},
+        disconnect() {},
+      };
+      sources.push(src);
+      return src;
+    }
+    createAnalyser() {
+      return {
+        fftSize: 256,
+        connect() {},
+        getByteTimeDomainData(buf) {
+          buf.fill(150);
+        },
+      };
+    }
+    close() {
+      return Promise.resolve();
+    }
+  }
+
+  const fakeWin = {
+    navigator: { language: 'en-US' },
+    SpeechRecognition: FakeRecognition,
+    AudioContext: FakeAudioContext,
+    setTimeout(fn, ms) {
+      const id = timerSeq;
+      timerSeq += 1;
+      if (ms === 0) fn();
+      else timers.set(id, { fn, ms });
+      return id;
+    },
+    clearTimeout(id) {
+      timers.delete(id);
+    },
+    requestAnimationFrame: () => 0,
+    cancelAnimationFrame() {},
+  };
+
+  let chunkEmitter = null;
+  let finishStream = null;
+  const fakeNeural = {
+    isReady: () => true,
+    synthesizeStream(_text, { onChunk }) {
+      chunkEmitter = onChunk;
+      return new Promise((resolve) => {
+        finishStream = resolve;
+      });
+    },
+    cancelAll() {},
+    dispose() {},
+  };
+
+  const ctrl = createSpeechController({
+    win: fakeWin,
+    silenceStopMs: 950,
+    neuralEngine: fakeNeural,
+    onState: (s) => states.push(s),
+  });
+
+  // Interim speech without isFinal triggers silence cutoff timer
+  ctrl.toggle();
+  lastRec.onresult({
+    results: [Object.assign([{ transcript: 'hello sparkly unicorn' }], { isFinal: false })],
+  });
+  const silenceTimer = [...timers.values()].find((t) => t.ms === 950);
+  assert.ok(silenceTimer);
+  silenceTimer.fn();
+
+  // Wait microtask for resume() before chunks arrive
+  await Promise.resolve();
+  assert.equal(ctrl.getState(), 'generating');
+
+  // Chunk 1 starts speaking immediately; chunk 2 chains seamlessly back-to-back
+  chunkEmitter({ samples: new Float32Array(24000), samplingRate: 24000 });
+  assert.equal(ctrl.getState(), 'speaking');
+  chunkEmitter({ samples: new Float32Array(12000), samplingRate: 24000 });
+  finishStream();
+  await Promise.resolve();
+
+  assert.equal(sources.length, 2);
+  assert.equal(scheduledStarts[0], 1.0);
+  assert.ok(scheduledStarts[1] > 1.8 && scheduledStarts[1] < 1.9);
+
+  sources[0].onended();
+  assert.equal(ctrl.getState(), 'speaking');
+  sources[1].onended();
+  assert.equal(ctrl.getState(), 'idle');
+  assert.deepEqual(states, ['listening', 'generating', 'speaking', 'idle']);
+
+  ctrl.dispose();
+});
+
 test('createActionSchedule runs greeting wag and eats grass every 10s when idle', () => {
   const schedule = createActionSchedule({ initialWag: true });
 
