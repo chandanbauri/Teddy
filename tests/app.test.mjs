@@ -9,6 +9,7 @@ import {
 } from '../speech.js';
 import {
   createActionSchedule,
+  getStageLayout,
   EAT_INTERVAL_SECONDS,
   EAT_DURATION_SECONDS,
   WAG_DURATION_SECONDS,
@@ -322,15 +323,43 @@ test('createActionSchedule runs greeting wag and eats grass every 10s when idle'
   assert.ok(EAT_DURATION_SECONDS > 2 && WAG_DURATION_SECONDS > 1);
 });
 
+test('getStageLayout keeps solo characters full size and shrinks both side-by-side', () => {
+  const soloTeddy = getStageLayout('teddy');
+  assert.equal(soloTeddy.teddy.visible, true);
+  assert.equal(soloTeddy.teddy.scale, 1);
+  assert.equal(soloTeddy.teddy.x, 0);
+  assert.equal(soloTeddy.unicorn.visible, false);
+
+  const soloUnicorn = getStageLayout('unicorn');
+  assert.equal(soloUnicorn.unicorn.visible, true);
+  assert.equal(soloUnicorn.unicorn.scale, 1);
+  assert.equal(soloUnicorn.unicorn.x, 0);
+  assert.equal(soloUnicorn.teddy.visible, false);
+
+  const both = getStageLayout('both');
+  assert.equal(both.teddy.visible, true);
+  assert.equal(both.unicorn.visible, true);
+  assert.ok(both.teddy.scale < 1 && both.unicorn.scale < 1);
+  assert.equal(both.teddy.scale, both.unicorn.scale);
+  assert.ok(both.teddy.x < 0 && both.unicorn.x > 0);
+  assert.equal(getStageLayout('unknown'), both);
+});
+
 test('static hosting assets and relative paths are intact', () => {
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   assert.match(html, /href="\.\/styles\.css"/);
   assert.match(html, /src="\.\/app\.js"/);
+  assert.match(html, /data-mode="teddy"/);
+  assert.match(html, /data-mode="unicorn"/);
+  assert.match(html, /data-mode="both"/);
   assert.ok(fs.existsSync(path.join(ROOT, '.nojekyll')));
   assert.ok(fs.existsSync(path.join(ROOT, 'vercel.json')));
   assert.ok(fs.existsSync(path.join(ROOT, 'motion.js')));
   assert.ok(fs.existsSync(path.join(ROOT, 'tts-worker.js')));
-  assert.ok(fs.existsSync(path.join(ROOT, 'unicorn.js')));
+  assert.ok(fs.existsSync(path.join(ROOT, 'plush-shared.js')));
+  assert.ok(fs.existsSync(path.join(ROOT, 'teddy-model.js')));
+  assert.ok(fs.existsSync(path.join(ROOT, 'unicorn-model.js')));
+  assert.ok(fs.existsSync(path.join(ROOT, 'stage.js')));
   assert.ok(fs.existsSync(path.join(ROOT, 'styles.css')));
   assert.ok(fs.existsSync(path.join(ROOT, 'app.js')));
 });

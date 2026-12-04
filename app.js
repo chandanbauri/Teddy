@@ -1,8 +1,9 @@
-import { createUnicornScene } from './unicorn.js';
+import { createPlushStage } from './stage.js';
 import { createSpeechController } from './speech.js';
 
 const canvas = document.getElementById('teddyCanvas');
 const webglFallback = document.getElementById('webglFallback');
+const brandName = document.getElementById('brandName');
 const statusDot = document.getElementById('statusDot');
 const statusText = document.getElementById('statusText');
 const voiceBadge = document.getElementById('voiceBadge');
@@ -11,25 +12,69 @@ const bubbleLabel = document.getElementById('bubbleLabel');
 const bubbleText = document.getElementById('bubbleText');
 const micBtn = document.getElementById('micBtn');
 const micLabel = document.getElementById('micLabel');
-const waveBtn = document.getElementById('waveBtn');
+const treatBtn = document.getElementById('treatBtn');
+const charBtns = Array.from(document.querySelectorAll('.char-btn'));
 const fallbackForm = document.getElementById('fallbackForm');
 const fallbackInput = document.getElementById('fallbackInput');
 
-let unicornScene = null;
+const MODE_META = {
+  teddy: {
+    brand: 'Bibi Teddy',
+    treatBtn: 'Sip Tea',
+    treatAria: 'Make Bibi sip tea',
+    greetStatus: 'Waving!',
+    treatStatus: 'Sipping tea...',
+    treatBubbleTitle: 'Sip sip!',
+    treatBubbleText: 'Bibi is enjoying a warm cup of pink tea!',
+    pokeText: 'Hi! Tap the mic and say something!',
+    speakerLabel: 'Bibi says',
+    idleText: "Hi! Talk to me and I'll repeat it right back!",
+  },
+  unicorn: {
+    brand: 'Uni Unicorn',
+    treatBtn: 'Eat Grass',
+    treatAria: 'Make Uni eat grass',
+    greetStatus: 'Wagging tail!',
+    treatStatus: 'Eating grass...',
+    treatBubbleTitle: 'Munch munch!',
+    treatBubbleText: 'Uni is snacking on sparkly meadow grass!',
+    pokeText: 'Tail wags! Tap the mic and say something!',
+    speakerLabel: 'Uni says',
+    idleText: "Hi! Talk to me and I'll repeat it right back!",
+  },
+  both: {
+    brand: 'Bibi & Uni',
+    treatBtn: 'Tea & Grass',
+    treatAria: 'Make Bibi sip tea and Uni eat grass',
+    greetStatus: 'Saying hi!',
+    treatStatus: 'Snack time...',
+    treatBubbleTitle: 'Tea & Grass!',
+    treatBubbleText: 'Bibi sips pink tea while Uni snacks on meadow grass!',
+    pokeText: 'Bibi waves and Uni wags her tail!',
+    speakerLabel: 'Bibi & Uni say',
+    idleText: "Hi! Talk to us and we'll repeat it right back!",
+  },
+};
+
+let currentMode = 'both';
+
+let stage = null;
 try {
-  unicornScene = createUnicornScene(canvas, {
+  stage = createPlushStage(canvas, {
+    initialMode: currentMode,
     onPoke: () => {
       if (speech.getState() === 'idle') {
         bubbleLabel.textContent = 'Heehee!';
-        bubbleText.textContent = 'Tail wags! Tap the mic and say something!';
+        bubbleText.textContent = MODE_META[currentMode].pokeText;
       }
     },
     onActionChange: (actionTag) => {
       if (speech.getState() !== 'idle') return;
-      if (actionTag === 'eating') {
-        statusText.textContent = 'Eating grass...';
-      } else if (actionTag === 'wagging') {
-        statusText.textContent = 'Wagging tail!';
+      const meta = MODE_META[currentMode];
+      if (actionTag === 'treating') {
+        statusText.textContent = meta.treatStatus;
+      } else if (actionTag === 'greeting') {
+        statusText.textContent = meta.greetStatus;
       } else {
         statusText.textContent = 'Ready';
       }
@@ -68,7 +113,7 @@ let prevState = 'idle';
 
 const speech = createSpeechController({
   onState(nextState) {
-    unicornScene?.setState(nextState);
+    stage?.setState(nextState);
     const ui = STATE_UI[nextState];
     statusDot.dataset.state = nextState;
     statusText.textContent = ui.status;
@@ -88,7 +133,7 @@ const speech = createSpeechController({
       bubbleText.textContent = 'Go ahead, say anything...';
     } else if (nextState === 'idle' && prevState === 'listening' && !hadError) {
       bubbleLabel.textContent = 'Tap mic & say something';
-      bubbleText.textContent = "Hi! Talk to me and I'll repeat it right back!";
+      bubbleText.textContent = MODE_META[currentMode].idleText;
     }
     prevState = nextState;
   },
@@ -97,11 +142,11 @@ const speech = createSpeechController({
     bubbleText.textContent = `"${text}"`;
   },
   onSpeakStart(text) {
-    bubbleLabel.textContent = 'Bibi says';
+    bubbleLabel.textContent = MODE_META[currentMode].speakerLabel;
     bubbleText.textContent = `"${text}"`;
   },
   onWord(level, isLive) {
-    unicornScene?.pulseMouth(level, isLive);
+    stage?.pulseMouth(level, isLive);
   },
   onEngineStatus({ phase, percent }) {
     if (phase === 'loading') {
@@ -126,6 +171,27 @@ const speech = createSpeechController({
   },
 });
 
+function setCharacterMode(nextMode) {
+  if (!MODE_META[nextMode]) return;
+  currentMode = nextMode;
+  const meta = MODE_META[nextMode];
+  brandName.textContent = meta.brand;
+  treatBtn.textContent = meta.treatBtn;
+  treatBtn.setAttribute('aria-label', meta.treatAria);
+
+  charBtns.forEach((btn) => {
+    const active = btn.dataset.mode === nextMode;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+
+  stage?.setMode(nextMode);
+  if (speech.getState() === 'idle') {
+    bubbleLabel.textContent = 'Tap mic & say something';
+    bubbleText.textContent = meta.idleText;
+  }
+}
+
 if (!speech.isSTTSupported) {
   micBtn.hidden = true;
   fallbackForm.hidden = false;
@@ -134,15 +200,22 @@ if (!speech.isSTTSupported) {
     'Voice mic is unavailable in this browser — type a phrase below!';
 }
 
+charBtns.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    setCharacterMode(btn.dataset.mode);
+  });
+});
+
 micBtn.addEventListener('click', () => {
   speech.toggle();
 });
 
-waveBtn.addEventListener('click', () => {
-  unicornScene?.eatGrass();
+treatBtn.addEventListener('click', () => {
+  stage?.triggerTreat();
   if (speech.getState() === 'idle') {
-    bubbleLabel.textContent = 'Munch munch!';
-    bubbleText.textContent = 'Bibi is snacking on sparkly meadow grass!';
+    const meta = MODE_META[currentMode];
+    bubbleLabel.textContent = meta.treatBubbleTitle;
+    bubbleText.textContent = meta.treatBubbleText;
   }
 });
 
@@ -151,11 +224,11 @@ fallbackForm.addEventListener('submit', (e) => {
   const value = fallbackInput.value.trim();
   if (!value) return;
   fallbackInput.value = '';
-  unicornScene?.poke();
+  stage?.poke();
   speech.speak(value);
 });
 
 window.addEventListener('pagehide', () => {
   speech.dispose();
-  unicornScene?.dispose();
+  stage?.dispose();
 });

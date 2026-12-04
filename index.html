@@ -9,10 +9,10 @@
     <meta name="theme-color" content="#0d070c" />
     <meta
       name="description"
-      content="Bibi — an interactive 3D pink and black stuffed unicorn that listens to you and repeats it back in a cute voice."
+      content="Bibi &amp; Uni — interactive 3D pink and black stuffed teddy bear and unicorn that listen to you and repeat it back in a cute voice."
     />
     <meta name="mobile-web-app-capable" content="yes" />
-    <title>Bibi Unicorn — Repeat After Me</title>
+    <title>Bibi &amp; Uni — Repeat After Me</title>
     <link
       rel="icon"
       type="image/svg+xml"
@@ -32,10 +32,23 @@
       <header class="hud-top">
         <div class="brand-pill">
           <span class="status-dot" id="statusDot" aria-hidden="true"></span>
-          <span class="brand-name">Bibi Unicorn</span>
+          <span class="brand-name" id="brandName">Bibi &amp; Uni</span>
           <span class="divider" aria-hidden="true">·</span>
           <span class="status-text" id="statusText">Ready</span>
         </div>
+
+        <div class="char-switcher" role="group" aria-label="Choose plush character">
+          <button type="button" class="char-btn" data-mode="teddy" aria-pressed="false">
+            Teddy
+          </button>
+          <button type="button" class="char-btn" data-mode="unicorn" aria-pressed="false">
+            Unicorn
+          </button>
+          <button type="button" class="char-btn is-active" data-mode="both" aria-pressed="true">
+            Both
+          </button>
+        </div>
+
         <div class="voice-pill" id="voiceBadge" aria-live="polite">
           Standard voice
         </div>
@@ -44,10 +57,10 @@
       <div class="canvas-wrap">
         <canvas
           id="teddyCanvas"
-          aria-label="Interactive 3D pink and black stuffed unicorn. Tap to make Bibi wag her tail."
+          aria-label="Interactive 3D pink and black stuffed teddy bear and unicorn. Tap to make them bounce and wave."
         ></canvas>
         <p class="webgl-fallback" id="webglFallback" hidden>
-          3D view is unavailable on this device, but Bibi can still talk with you below.
+          3D view is unavailable on this device, but your plushies can still talk with you below.
         </p>
       </div>
 
@@ -61,7 +74,7 @@
         >
           <p class="bubble-label" id="bubbleLabel">Tap mic &amp; say something</p>
           <p class="bubble-text" id="bubbleText">
-            Hi! Talk to me and I'll repeat it right back!
+            Hi! Talk to us and we'll repeat it right back!
           </p>
         </div>
 
@@ -95,24 +108,24 @@
 
           <button
             type="button"
-            id="waveBtn"
+            id="treatBtn"
             class="wave-btn"
-            aria-label="Make Bibi eat grass"
+            aria-label="Play tea and grass animation"
           >
-            Eat Grass
+            Tea &amp; Grass
           </button>
         </div>
 
         <form id="fallbackForm" class="fallback-form" hidden>
           <label for="fallbackInput" class="sr-only">
-            Type a message for Bibi to repeat
+            Type a message for Bibi and Uni to repeat
           </label>
           <input
             id="fallbackInput"
             class="fallback-input"
             type="text"
             maxlength="180"
-            placeholder="Type for Bibi to say..."
+            placeholder="Type something to repeat..."
             autocomplete="off"
           />
           <button type="submit" class="fallback-submit">Say</button>

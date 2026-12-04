@@ -1,6 +1,6 @@
-# Bibi Unicorn
+# Bibi & Uni
 
-Mobile-friendly pink & black 3D stuffed unicorn website built with Three.js, Kokoro browser neural TTS, and the Web Speech API. Tap the mic, speak, and Bibi repeats your words back in a childish voice while wagging her tail and snacking on grass every 10 seconds.
+Mobile-friendly pink & black 3D stuffed teddy bear and unicorn website built with Three.js, Kokoro browser neural TTS, and the Web Speech API. Switch between **Teddy**, **Unicorn**, or **Both** side-by-side, speak into the mic, and hear them repeat your words back in a childish voice.
 
 ## Deploy
 

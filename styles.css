@@ -119,6 +119,49 @@ body {
   border-color: rgba(255, 133, 184, 0.44);
 }
 
+.char-switcher {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border-pink);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
+}
+
+.char-btn {
+  min-height: 32px;
+  padding: 6px 14px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 180ms ease, color 180ms ease, transform 150ms ease;
+}
+
+.char-btn:active {
+  transform: scale(0.95);
+}
+
+.char-btn.is-active {
+  background: linear-gradient(135deg, #ff85b8 0%, #ff4791 100%);
+  color: #14070e;
+}
+
+.char-btn:focus-visible {
+  outline: 2px solid #ffe0ee;
+  outline-offset: 2px;
+}
+
 .brand-pill {
   display: inline-flex;
   align-items: center;
@@ -402,6 +445,16 @@ body {
 }
 
 @media (max-height: 640px) {
+  .hud-top {
+    top: max(8px, env(safe-area-inset-top));
+    gap: 4px;
+  }
+
+  .char-btn {
+    min-height: 28px;
+    padding: 4px 12px;
+  }
+
   .hud-bottom {
     gap: 8px;
     padding-bottom: max(12px, env(safe-area-inset-bottom));
@@ -420,6 +473,7 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
   .mic-btn,
+  .char-btn,
   .speech-bubble,
   .status-dot {
     transition: none;
