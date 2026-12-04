@@ -10,6 +10,7 @@ import {
 import {
   createActionSchedule,
   getStageLayout,
+  toggleCharacterSelection,
   EAT_INTERVAL_SECONDS,
   EAT_DURATION_SECONDS,
   WAG_DURATION_SECONDS,
@@ -461,35 +462,45 @@ test('createActionSchedule runs greeting wag and eats grass every 10s when idle'
   assert.ok(EAT_DURATION_SECONDS > 2 && WAG_DURATION_SECONDS > 1);
 });
 
-test('getStageLayout keeps solo characters full size and shrinks both side-by-side', () => {
-  const soloTeddy = getStageLayout('teddy');
-  assert.equal(soloTeddy.teddy.visible, true);
-  assert.equal(soloTeddy.teddy.scale, 1);
-  assert.equal(soloTeddy.teddy.x, 0);
-  assert.equal(soloTeddy.unicorn.visible, false);
+test('toggleCharacterSelection and getStageLayout allow 1 solo or any 2 side-by-side', () => {
+  // Never removes the last visible character
+  assert.deepEqual(toggleCharacterSelection(['dog'], 'dog'), ['dog']);
 
-  const soloUnicorn = getStageLayout('unicorn');
-  assert.equal(soloUnicorn.unicorn.visible, true);
-  assert.equal(soloUnicorn.unicorn.scale, 1);
-  assert.equal(soloUnicorn.unicorn.x, 0);
-  assert.equal(soloUnicorn.teddy.visible, false);
+  // Adding a second character forms a duo; adding a third drops the oldest
+  let sel = toggleCharacterSelection(['teddy'], 'dog');
+  assert.deepEqual(sel, ['teddy', 'dog']);
+  sel = toggleCharacterSelection(sel, 'unicorn');
+  assert.deepEqual(sel, ['dog', 'unicorn']);
 
-  const both = getStageLayout('both');
-  assert.equal(both.teddy.visible, true);
-  assert.equal(both.unicorn.visible, true);
-  assert.ok(both.teddy.scale < 1 && both.unicorn.scale < 1);
-  assert.equal(both.teddy.scale, both.unicorn.scale);
-  assert.ok(both.teddy.x < 0 && both.unicorn.x > 0);
-  assert.equal(getStageLayout('unknown'), both);
+  // Removing one of two returns to solo
+  sel = toggleCharacterSelection(sel, 'dog');
+  assert.deepEqual(sel, ['unicorn']);
+
+  // Solo layout uses full scale centered
+  const soloDog = getStageLayout(['dog']);
+  assert.equal(soloDog.dog.visible, true);
+  assert.equal(soloDog.dog.scale, 1);
+  assert.equal(soloDog.dog.x, 0);
+  assert.equal(soloDog.teddy.visible, false);
+  assert.equal(soloDog.unicorn.visible, false);
+
+  // Pair layout shrinks both uniformly and spaces them side-by-side
+  const duo = getStageLayout(['unicorn', 'dog']);
+  assert.equal(duo.teddy.visible, false);
+  assert.equal(duo.unicorn.visible, true);
+  assert.equal(duo.dog.visible, true);
+  assert.ok(duo.unicorn.scale < 1 && duo.dog.scale < 1);
+  assert.equal(duo.unicorn.scale, duo.dog.scale);
+  assert.ok(duo.unicorn.x < 0 && duo.dog.x > 0);
 });
 
 test('static hosting assets and relative paths are intact', () => {
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   assert.match(html, /href="\.\/styles\.css"/);
   assert.match(html, /src="\.\/app\.js"/);
-  assert.match(html, /data-mode="teddy"/);
-  assert.match(html, /data-mode="unicorn"/);
-  assert.match(html, /data-mode="both"/);
+  assert.match(html, /data-char="teddy"/);
+  assert.match(html, /data-char="unicorn"/);
+  assert.match(html, /data-char="dog"/);
   assert.ok(fs.existsSync(path.join(ROOT, '.nojekyll')));
   assert.ok(fs.existsSync(path.join(ROOT, 'vercel.json')));
   assert.ok(fs.existsSync(path.join(ROOT, 'motion.js')));
@@ -497,6 +508,7 @@ test('static hosting assets and relative paths are intact', () => {
   assert.ok(fs.existsSync(path.join(ROOT, 'plush-shared.js')));
   assert.ok(fs.existsSync(path.join(ROOT, 'teddy-model.js')));
   assert.ok(fs.existsSync(path.join(ROOT, 'unicorn-model.js')));
+  assert.ok(fs.existsSync(path.join(ROOT, 'dog-model.js')));
   assert.ok(fs.existsSync(path.join(ROOT, 'stage.js')));
   assert.ok(fs.existsSync(path.join(ROOT, 'styles.css')));
   assert.ok(fs.existsSync(path.join(ROOT, 'app.js')));

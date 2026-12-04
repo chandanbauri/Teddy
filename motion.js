@@ -2,40 +2,71 @@ export const TREAT_INTERVAL_SECONDS = 10;
 export const EAT_INTERVAL_SECONDS = TREAT_INTERVAL_SECONDS;
 export const EAT_DURATION_SECONDS = 3.8;
 export const SIP_DURATION_SECONDS = 3.2;
+export const WALK_BURST_SECONDS = 3.6;
 export const WAG_DURATION_SECONDS = 2.4;
 
-const STAGE_LAYOUTS = {
-  teddy: {
-    teddy: { visible: true, x: 0, scale: 1 },
-    unicorn: { visible: false, x: 0, scale: 0 },
-    halfWidth: 1.28,
-    minDist: 4.5,
-    camY: 0.25,
-    lookYDesktop: -0.05,
-    lookYMobile: -0.14,
-  },
-  unicorn: {
-    teddy: { visible: false, x: 0, scale: 0 },
-    unicorn: { visible: true, x: 0, scale: 1 },
-    halfWidth: 0.96,
-    minDist: 3.35,
-    camY: 0.24,
-    lookYDesktop: -0.02,
-    lookYMobile: -0.15,
-  },
-  both: {
-    teddy: { visible: true, x: -0.64, scale: 0.64 },
-    unicorn: { visible: true, x: 0.64, scale: 0.64 },
-    halfWidth: 1.24,
-    minDist: 4.2,
-    camY: 0.22,
-    lookYDesktop: -0.04,
-    lookYMobile: -0.12,
-  },
+export const CHARACTER_IDS = ['teddy', 'unicorn', 'dog'];
+
+const SOLO_FRAMING = {
+  teddy: { halfWidth: 1.28, minDist: 4.5, camY: 0.25, lookYDesktop: -0.05, lookYMobile: -0.14 },
+  unicorn: { halfWidth: 0.96, minDist: 3.35, camY: 0.24, lookYDesktop: -0.02, lookYMobile: -0.15 },
+  dog: { halfWidth: 1.05, minDist: 3.6, camY: 0.22, lookYDesktop: -0.04, lookYMobile: -0.14 },
 };
 
-export function getStageLayout(mode = 'both') {
-  return STAGE_LAYOUTS[mode] || STAGE_LAYOUTS.both;
+const DUO_FRAMING = {
+  halfWidth: 1.26,
+  minDist: 4.25,
+  camY: 0.22,
+  lookYDesktop: -0.04,
+  lookYMobile: -0.12,
+};
+
+export function normalizeSelection(selection) {
+  if (!Array.isArray(selection)) {
+    return selection && SOLO_FRAMING[selection] ? [selection] : ['teddy', 'dog'];
+  }
+  const seen = [];
+  for (const id of selection) {
+    if (SOLO_FRAMING[id] && !seen.includes(id)) seen.push(id);
+  }
+  if (seen.length === 0) return ['teddy', 'dog'];
+  return seen.slice(-2);
+}
+
+/**
+ * Toggles a character while enforcing 1 or 2 visible characters (never 0 or 3).
+ */
+export function toggleCharacterSelection(current, id) {
+  if (!SOLO_FRAMING[id]) return normalizeSelection(current);
+  const active = normalizeSelection(current);
+  if (active.includes(id)) {
+    return active.length > 1 ? active.filter((item) => item !== id) : active;
+  }
+  return active.length >= 2 ? [active[1], id] : [...active, id];
+}
+
+export function getStageLayout(selection = ['teddy', 'dog']) {
+  const active = normalizeSelection(selection);
+  const isDuo = active.length === 2;
+  const slots = {};
+
+  for (const id of CHARACTER_IDS) {
+    const idx = active.indexOf(id);
+    if (idx === -1) {
+      slots[id] = { visible: false, x: 0, scale: 0 };
+    } else if (isDuo) {
+      slots[id] = { visible: true, x: idx === 0 ? -0.64 : 0.64, scale: 0.64 };
+    } else {
+      slots[id] = { visible: true, x: 0, scale: 1 };
+    }
+  }
+
+  const framing = isDuo ? DUO_FRAMING : SOLO_FRAMING[active[0]];
+  return {
+    active,
+    ...slots,
+    ...framing,
+  };
 }
 
 function smoothstep(edge0, edge1, x) {
@@ -44,14 +75,13 @@ function smoothstep(edge0, edge1, x) {
 }
 
 /**
- * Coordinates greeting wave/wag and a 10-second periodic idle treat (tea or grass).
+ * Coordinates greeting wave/wag and a 10-second periodic idle treat.
  */
 export function createActionSchedule({
   initialGreet = true,
   greetDuration = WAG_DURATION_SECONDS,
   treatDuration = EAT_DURATION_SECONDS,
   treatInterval = TREAT_INTERVAL_SECONDS,
-  // Backwards-compatible alias for earlier callers/tests
   initialWag,
 } = {}) {
   const shouldGreet = initialWag !== undefined ? initialWag : initialGreet;

@@ -2,8 +2,10 @@ import * as THREE from 'three';
 import {
   createActionSchedule,
   getStageLayout,
+  normalizeSelection,
   SIP_DURATION_SECONDS,
   EAT_DURATION_SECONDS,
+  WALK_BURST_SECONDS,
   WAG_DURATION_SECONDS,
 } from './motion.js';
 import {
@@ -14,13 +16,14 @@ import {
 } from './plush-shared.js';
 import { buildTeddy, animateTeddy } from './teddy-model.js';
 import { buildUnicorn, animateUnicorn } from './unicorn-model.js';
+import { buildDog, animateDog } from './dog-model.js';
 
 /**
- * Mounts and animates the 3D plush Teddy, Unicorn, or Both side-by-side.
+ * Mounts and animates the 3D Teddy, Unicorn, and Dog (1 or 2 visible at once).
  */
 export function createPlushStage(
   canvas,
-  { initialMode = 'both', onPoke, onActionChange } = {},
+  { initialSelection = ['teddy', 'dog'], onPoke, onActionChange } = {},
 ) {
   let renderer;
   try {
@@ -76,25 +79,49 @@ export function createPlushStage(
 
   const teddy = buildTeddy(materials);
   const unicorn = buildUnicorn(materials);
-  const teddySlot = makeSlot(teddy.root, 2.3, [0, -0.84, 0.12]);
-  const unicornSlot = makeSlot(unicorn.root, 2.5, [0, -0.81, 0.1]);
+  const dog = buildDog(materials);
+
+  const characters = [
+    {
+      id: 'teddy',
+      model: teddy,
+      slot: makeSlot(teddy.root, 2.3, [0, -0.84, 0.12]),
+      schedule: createActionSchedule({
+        initialGreet: true,
+        greetDuration: 2.2,
+        treatDuration: SIP_DURATION_SECONDS,
+      }),
+      animate: animateTeddy,
+    },
+    {
+      id: 'unicorn',
+      model: unicorn,
+      slot: makeSlot(unicorn.root, 2.5, [0, -0.81, 0.1]),
+      schedule: createActionSchedule({
+        initialGreet: true,
+        greetDuration: WAG_DURATION_SECONDS,
+        treatDuration: EAT_DURATION_SECONDS,
+      }),
+      animate: animateUnicorn,
+    },
+    {
+      id: 'dog',
+      model: dog,
+      slot: makeSlot(dog.root, 2.4, [0, -0.8, 0.1]),
+      schedule: createActionSchedule({
+        initialGreet: true,
+        greetDuration: WAG_DURATION_SECONDS,
+        treatDuration: WALK_BURST_SECONDS,
+      }),
+      animate: animateDog,
+    },
+  ];
 
   const sparkles = createSparkles(26);
   scene.add(sparkles.points);
 
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-  const teddySchedule = createActionSchedule({
-    initialGreet: true,
-    greetDuration: 2.2,
-    treatDuration: SIP_DURATION_SECONDS,
-  });
-  const unicornSchedule = createActionSchedule({
-    initialGreet: true,
-    greetDuration: WAG_DURATION_SECONDS,
-    treatDuration: EAT_DURATION_SECONDS,
-  });
-
-  let mode = initialMode;
+  let selection = normalizeSelection(initialSelection);
   let state = 'idle';
   let lastActionTag = 'idle';
   let speechPulse = 0;
@@ -112,19 +139,18 @@ export function createPlushStage(
   let rafId = 0;
 
   let targetCamY = 0.22;
-  let targetCamZ = 4.2;
+  let targetCamZ = 4.25;
   let targetLookY = -0.04;
   let currentLookY = -0.04;
 
   function applyLayoutImmediate() {
-    const layout = getStageLayout(mode);
-    teddySlot.visible = layout.teddy.visible;
-    teddySlot.position.x = layout.teddy.x;
-    teddySlot.scale.setScalar(layout.teddy.visible ? layout.teddy.scale : 0.001);
-
-    unicornSlot.visible = layout.unicorn.visible;
-    unicornSlot.position.x = layout.unicorn.x;
-    unicornSlot.scale.setScalar(layout.unicorn.visible ? layout.unicorn.scale : 0.001);
+    const layout = getStageLayout(selection);
+    for (const char of characters) {
+      const cfg = layout[char.id];
+      char.slot.visible = cfg.visible;
+      char.slot.position.x = cfg.x;
+      char.slot.scale.setScalar(cfg.visible ? cfg.scale : 0.001);
+    }
   }
 
   function updateCameraTargets() {
@@ -133,7 +159,7 @@ export function createPlushStage(
     if (width === 0 || height === 0) return;
 
     const aspect = width / height;
-    const layout = getStageLayout(mode);
+    const layout = getStageLayout(selection);
     const halfFov = THREE.MathUtils.degToRad(camera.fov * 0.5);
     const minDistForWidth = layout.halfWidth / (Math.tan(halfFov) * Math.min(aspect, 1));
     targetCamY = layout.camY;
@@ -207,9 +233,10 @@ export function createPlushStage(
 
   function poke() {
     pokeBounce = 1;
-    const layout = getStageLayout(mode);
-    if (layout.teddy.visible) teddySchedule.triggerGreet();
-    if (layout.unicorn.visible) unicornSchedule.triggerGreet();
+    const layout = getStageLayout(selection);
+    for (const char of characters) {
+      if (layout[char.id].visible) char.schedule.triggerGreet();
+    }
   }
 
   function tick(now) {
@@ -220,40 +247,12 @@ export function createPlushStage(
 
     const quiet = reducedMotion.matches;
     const damp = THREE.MathUtils.damp;
-    const layout = getStageLayout(mode);
-
-    // Smoothly scale & slide slots when switching between Teddy, Unicorn, or Both
-    const teddyScaleTarget = layout.teddy.visible ? layout.teddy.scale : 0.001;
-    const unicornScaleTarget = layout.unicorn.visible ? layout.unicorn.scale : 0.001;
-    const nextTeddyScale = damp(teddySlot.scale.x, teddyScaleTarget, 10, dt);
-    const nextUnicornScale = damp(unicornSlot.scale.x, unicornScaleTarget, 10, dt);
-    teddySlot.scale.setScalar(nextTeddyScale);
-    unicornSlot.scale.setScalar(nextUnicornScale);
-    teddySlot.visible = nextTeddyScale > 0.03;
-    unicornSlot.visible = nextUnicornScale > 0.03;
-    teddySlot.position.x = damp(teddySlot.position.x, layout.teddy.x, 9, dt);
-    unicornSlot.position.x = damp(unicornSlot.position.x, layout.unicorn.x, 9, dt);
+    const layout = getStageLayout(selection);
 
     camera.position.y = damp(camera.position.y, targetCamY, 8, dt);
     camera.position.z = damp(camera.position.z, targetCamZ, 8, dt);
     currentLookY = damp(currentLookY, targetLookY, 8, dt);
     camera.lookAt(0, currentLookY, 0);
-
-    const isIdle = state === 'idle';
-    const teddyAction = teddySchedule.step(dt, isIdle && layout.teddy.visible);
-    const unicornAction = unicornSchedule.step(dt, isIdle && layout.unicorn.visible);
-
-    const anyGreeting =
-      (layout.teddy.visible && teddyAction.isGreeting) ||
-      (layout.unicorn.visible && unicornAction.isGreeting);
-    const anyTreating =
-      (layout.teddy.visible && teddyAction.isTreating) ||
-      (layout.unicorn.visible && unicornAction.isTreating);
-    const actionTag = anyGreeting ? 'greeting' : anyTreating ? 'treating' : 'idle';
-    if (actionTag !== lastActionTag) {
-      lastActionTag = actionTag;
-      onActionChange?.(actionTag);
-    }
 
     lookX = damp(lookX, lookTargetX, 6, dt);
     lookY = damp(lookY, lookTargetY, 6, dt);
@@ -289,12 +288,31 @@ export function createPlushStage(
       }
     }
 
+    const isIdle = state === 'idle';
+    let anyGreeting = false;
+    let anyTreating = false;
     const baseCtx = { dt, elapsed, quiet, state, eyeScaleY, speakMouth, bounceWave, lookX, lookY };
-    if (teddySlot.visible) {
-      animateTeddy(teddy, { ...baseCtx, action: teddyAction });
+
+    for (const char of characters) {
+      const cfg = layout[char.id];
+      const nextScale = damp(char.slot.scale.x, cfg.visible ? cfg.scale : 0.001, 10, dt);
+      char.slot.scale.setScalar(nextScale);
+      char.slot.visible = nextScale > 0.03;
+      char.slot.position.x = damp(char.slot.position.x, cfg.x, 9, dt);
+
+      const action = char.schedule.step(dt, isIdle && cfg.visible);
+      if (cfg.visible && action.isGreeting) anyGreeting = true;
+      if (cfg.visible && action.isTreating) anyTreating = true;
+
+      if (char.slot.visible) {
+        char.animate(char.model, { ...baseCtx, action });
+      }
     }
-    if (unicornSlot.visible) {
-      animateUnicorn(unicorn, { ...baseCtx, action: unicornAction });
+
+    const actionTag = anyGreeting ? 'greeting' : anyTreating ? 'treating' : 'idle';
+    if (actionTag !== lastActionTag) {
+      lastActionTag = actionTag;
+      onActionChange?.(actionTag);
     }
 
     sparkles.points.visible = !quiet;
@@ -315,19 +333,18 @@ export function createPlushStage(
   rafId = requestAnimationFrame(tick);
 
   return {
-    setMode(nextMode) {
-      if (mode === nextMode) return;
-      mode = nextMode;
-      const layout = getStageLayout(mode);
-      if (layout.teddy.visible) teddySchedule.triggerGreet(1.4);
-      if (layout.unicorn.visible) unicornSchedule.triggerGreet(1.4);
+    setSelection(nextSelection) {
+      selection = normalizeSelection(nextSelection);
+      const layout = getStageLayout(selection);
+      for (const char of characters) {
+        if (layout[char.id].visible) char.schedule.triggerGreet(1.4);
+      }
       updateCameraTargets();
     },
     setState(nextState) {
       state = nextState;
       if (nextState !== 'idle') {
-        teddySchedule.resetForSpeech();
-        unicornSchedule.resetForSpeech();
+        for (const char of characters) char.schedule.resetForSpeech();
       }
       if (nextState === 'speaking') speechPulse = 0.9;
     },
@@ -340,9 +357,10 @@ export function createPlushStage(
       }
     },
     triggerTreat() {
-      const layout = getStageLayout(mode);
-      if (layout.teddy.visible) teddySchedule.triggerTreat();
-      if (layout.unicorn.visible) unicornSchedule.triggerTreat();
+      const layout = getStageLayout(selection);
+      for (const char of characters) {
+        if (layout[char.id].visible) char.schedule.triggerTreat();
+      }
     },
     poke,
     dispose() {

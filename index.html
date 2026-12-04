@@ -9,10 +9,10 @@
     <meta name="theme-color" content="#0d070c" />
     <meta
       name="description"
-      content="Bibi &amp; Uni — interactive 3D pink and black stuffed teddy bear and unicorn that listen to you and repeat it back in a cute voice."
+      content="Bibi, Uni &amp; Coco — interactive 3D pink and black stuffed teddy bear, unicorn, and puppy that repeat what you say in a cute voice."
     />
     <meta name="mobile-web-app-capable" content="yes" />
-    <title>Bibi &amp; Uni — Repeat After Me</title>
+    <title>Bibi &amp; Coco — Repeat After Me</title>
     <link
       rel="icon"
       type="image/svg+xml"
@@ -34,20 +34,20 @@
       <header class="hud-top">
         <div class="brand-pill">
           <span class="status-dot" id="statusDot" aria-hidden="true"></span>
-          <span class="brand-name" id="brandName">Bibi &amp; Uni</span>
+          <span class="brand-name" id="brandName">Bibi &amp; Coco</span>
           <span class="divider" aria-hidden="true">·</span>
           <span class="status-text" id="statusText">Ready</span>
         </div>
 
-        <div class="char-switcher" role="group" aria-label="Choose plush character">
-          <button type="button" class="char-btn" data-mode="teddy" aria-pressed="false">
+        <div class="char-switcher" role="group" aria-label="Choose 1 or 2 plush characters">
+          <button type="button" class="char-btn is-active" data-char="teddy" aria-pressed="true">
             Teddy
           </button>
-          <button type="button" class="char-btn" data-mode="unicorn" aria-pressed="false">
+          <button type="button" class="char-btn" data-char="unicorn" aria-pressed="false">
             Unicorn
           </button>
-          <button type="button" class="char-btn is-active" data-mode="both" aria-pressed="true">
-            Both
+          <button type="button" class="char-btn is-active" data-char="dog" aria-pressed="true">
+            Dog
           </button>
         </div>
 
@@ -59,7 +59,7 @@
       <div class="canvas-wrap">
         <canvas
           id="teddyCanvas"
-          aria-label="Interactive 3D pink and black stuffed teddy bear and unicorn. Tap to make them bounce and wave."
+          aria-label="Interactive 3D pink and black plush pets. Tap to make them bounce and play."
         ></canvas>
         <p class="webgl-fallback" id="webglFallback" hidden>
           3D view is unavailable on this device, but your plushies can still talk with you below.
@@ -112,15 +112,15 @@
             type="button"
             id="treatBtn"
             class="wave-btn"
-            aria-label="Play tea and grass animation"
+            aria-label="Play plush actions"
           >
-            Tea &amp; Grass
+            Tea &amp; Walk
           </button>
         </div>
 
         <form id="fallbackForm" class="fallback-form" hidden>
           <label for="fallbackInput" class="sr-only">
-            Type a message for Bibi and Uni to repeat
+            Type a message to repeat
           </label>
           <input
             id="fallbackInput"
