@@ -78,6 +78,17 @@ function createSkinMaterial(colorHex, sheenHex = 0xffd7c2) {
   });
 }
 
+function createHairMaterial(colorHex = 0x1c171a) {
+  return new THREE.MeshPhysicalMaterial({
+    color: colorHex,
+    roughness: 0.5,
+    metalness: 0.0,
+    sheen: 0.45,
+    sheenRoughness: 0.48,
+    sheenColor: 0x624d54,
+  });
+}
+
 function addHumanEyes(headPivot, { x, y, z, scale = 1, hasLiner = false }) {
   const scleraMat = new THREE.MeshStandardMaterial({ color: 0xf7f3ef, roughness: 0.22 });
   const irisMat = new THREE.MeshStandardMaterial({ color: 0x2a1810, roughness: 0.15 });
@@ -127,7 +138,7 @@ function addHumanEyes(headPivot, { x, y, z, scale = 1, hasLiner = false }) {
     }
 
     const brow = new THREE.Mesh(new THREE.CapsuleGeometry(0.0045, 0.036, 6, 8), browMat);
-    brow.position.set(side * x, y + 0.034 * scale, z - 0.002);
+    brow.position.set(side * x, y + 0.034 * scale, z + 0.003);
     brow.rotation.z = Math.PI / 2 - side * 0.14;
     brow.rotation.y = side * 0.2;
     headPivot.add(brow);
@@ -259,7 +270,7 @@ export function buildMaleAvatar() {
   });
   const trouserMat = new THREE.MeshStandardMaterial({ color: 0x161820, roughness: 0.85 });
   const shoeMat = new THREE.MeshStandardMaterial({ color: 0x121216, roughness: 0.52 });
-  const hairMat = new THREE.MeshStandardMaterial({ color: 0x151216, roughness: 0.88 });
+  const hairMat = createHairMaterial(0x1c171b);
   const buttonMat = new THREE.MeshStandardMaterial({ color: 0xe6dfd0, roughness: 0.35 });
   const frameMat = new THREE.MeshStandardMaterial({ color: 0x17181d, roughness: 0.25, metalness: 0.7 });
   const glassMat = new THREE.MeshBasicMaterial({
@@ -378,20 +389,26 @@ export function buildMaleAvatar() {
   mustache.rotation.z = Math.PI * 0.075;
   headPivot.add(mustache);
 
-  // Thick side-parted black hair
+  // Thick side-parted black hair kept above the forehead hairline
   const hairCrown = new THREE.Mesh(
-    new THREE.SphereGeometry(0.194, 28, 20, 0, Math.PI * 2, 0, Math.PI * 0.54),
+    new THREE.SphereGeometry(0.192, 32, 22, 0, Math.PI * 2, 0, Math.PI * 0.48),
     hairMat,
   );
-  hairCrown.scale.set(0.97, 1.12, 1.02);
-  hairCrown.rotation.x = -0.22;
+  hairCrown.scale.set(0.97, 1.11, 1.0);
+  hairCrown.rotation.x = -0.66;
   headPivot.add(hairCrown);
 
-  const hairFront = new THREE.Mesh(new THREE.SphereGeometry(0.11, 20, 16), hairMat);
-  hairFront.scale.set(1.45, 0.55, 1.05);
-  hairFront.position.set(-0.02, 0.155, 0.065);
-  hairFront.rotation.z = -0.18;
+  const hairFront = new THREE.Mesh(new THREE.SphereGeometry(0.1, 22, 16), hairMat);
+  hairFront.scale.set(1.42, 0.45, 0.92);
+  hairFront.position.set(-0.015, 0.168, 0.056);
+  hairFront.rotation.set(-0.34, 0, -0.15);
   headPivot.add(hairFront);
+
+  for (const side of [-1, 1]) {
+    const sideburn = new THREE.Mesh(new THREE.CapsuleGeometry(0.012, 0.055, 6, 8), hairMat);
+    sideburn.position.set(side * 0.164, 0.018, 0.032);
+    headPivot.add(sideburn);
+  }
 
   // Thin rectangular black double-bridge glasses
   const glasses = new THREE.Group();
@@ -410,8 +427,10 @@ export function buildMaleAvatar() {
     glasses.add(lens);
 
     const temple = new THREE.Mesh(new THREE.CylinderGeometry(0.0024, 0.0024, 0.17, 6), frameMat);
+    temple.rotation.order = 'YXZ';
     temple.rotation.x = Math.PI / 2;
-    temple.position.set(side * 0.115, 0.004, -0.085);
+    temple.rotation.y = side * 0.28;
+    temple.position.set(side * 0.136, 0.004, -0.082);
     glasses.add(temple);
   }
   const topBar = new THREE.Mesh(new THREE.CylinderGeometry(0.0028, 0.0028, 0.075, 6), frameMat);
@@ -462,7 +481,7 @@ export function buildFemaleAvatar() {
     roughness: 0.14,
     metalness: 0.92,
   });
-  const hairMat = new THREE.MeshStandardMaterial({ color: 0x131014, roughness: 0.84 });
+  const hairMat = createHairMaterial(0x1a1518);
   const bindiMat = new THREE.MeshBasicMaterial({ color: 0x120d10 });
   const sandalMat = new THREE.MeshStandardMaterial({ color: 0x8f1a2b, roughness: 0.5 });
 
@@ -569,7 +588,7 @@ export function buildFemaleAvatar() {
   // Small black bindi centered between eyebrows
   const bindi = new THREE.Mesh(new THREE.SphereGeometry(0.0065, 10, 10), bindiMat);
   bindi.scale.set(1, 1, 0.35);
-  bindi.position.set(0, 0.054, 0.154);
+  bindi.position.set(0, 0.054, 0.1565);
   headPivot.add(bindi);
 
   // Coral-red lipstick smile
@@ -593,20 +612,26 @@ export function buildFemaleAvatar() {
     jhumka.add(drop);
   }
 
-  // Long voluminous wavy jet-black hair (crown + cascading waves over shoulders & back)
+  // Long voluminous wavy jet-black hair kept above the forehead hairline
   const hairCrown = new THREE.Mesh(
-    new THREE.SphereGeometry(0.178, 28, 20, 0, Math.PI * 2, 0, Math.PI * 0.56),
+    new THREE.SphereGeometry(0.175, 32, 22, 0, Math.PI * 2, 0, Math.PI * 0.48),
     hairMat,
   );
-  hairCrown.scale.set(0.93, 1.1, 1.0);
-  hairCrown.rotation.x = -0.26;
+  hairCrown.scale.set(0.94, 1.09, 0.98);
+  hairCrown.rotation.x = -0.7;
   headPivot.add(hairCrown);
 
-  const hairPart = new THREE.Mesh(new THREE.SphereGeometry(0.11, 18, 14), hairMat);
-  hairPart.scale.set(1.38, 0.52, 0.96);
-  hairPart.position.set(0.02, 0.142, 0.055);
-  hairPart.rotation.z = 0.22;
+  const hairPart = new THREE.Mesh(new THREE.SphereGeometry(0.096, 20, 14), hairMat);
+  hairPart.scale.set(1.35, 0.42, 0.88);
+  hairPart.position.set(0.025, 0.152, 0.048);
+  hairPart.rotation.set(-0.36, 0, 0.22);
   headPivot.add(hairPart);
+
+  const hairPartSide = new THREE.Mesh(new THREE.SphereGeometry(0.074, 16, 12), hairMat);
+  hairPartSide.scale.set(1.15, 0.4, 0.82);
+  hairPartSide.position.set(-0.078, 0.132, 0.038);
+  hairPartSide.rotation.set(-0.32, 0, -0.36);
+  headPivot.add(hairPartSide);
 
   const hairBack = new THREE.Mesh(new THREE.SphereGeometry(0.2, 24, 18), hairMat);
   hairBack.scale.set(1.06, 1.55, 0.68);
@@ -617,7 +642,7 @@ export function buildFemaleAvatar() {
     headPivot.add(
       makeTaperedHairStrand(
         [
-          new THREE.Vector3(side * 0.12, 0.1, 0.02),
+          new THREE.Vector3(side * 0.125, 0.085, -0.01),
           new THREE.Vector3(side * 0.175, -0.06, 0.04),
           new THREE.Vector3(side * 0.16, -0.24, 0.07),
           new THREE.Vector3(side * 0.19, -0.4, 0.03),
