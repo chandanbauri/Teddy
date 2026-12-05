@@ -1,6 +1,6 @@
-# Bibi, Uni & Coco
+# Bibi, Uni, Coco & Us
 
-Mobile-friendly pink & black 3D stuffed teddy bear, unicorn, and walking puppy website built with Three.js, Kokoro browser neural TTS, and the Web Speech API. Pick any 1 character full-size or any 2 side-by-side, speak into the mic, and hear them repeat your words back in a childish voice.
+Mobile-friendly pink & black 3D stuffed pets (**Teddy**, **Unicorn**, **Dog**) and custom human avatars (**Him**, **Her**) built with Three.js, Kokoro browser neural TTS, and the Web Speech API. Pick 1 or 2 plush pets or view an avatar individually; starting Dec 17, 2026 after 11:59 PM, opening the site reveals the couple holding hands under a floating pink heart balloon with a proposal box and birthday wish popup (preview anytime with `?preview=love`).
 
 ## Deploy
 

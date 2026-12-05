@@ -11,6 +11,8 @@ import {
   createActionSchedule,
   getStageLayout,
   toggleCharacterSelection,
+  isLoveRevealUnlocked,
+  REVEAL_TIMESTAMP_MS,
   EAT_INTERVAL_SECONDS,
   EAT_DURATION_SECONDS,
   WAG_DURATION_SECONDS,
@@ -462,11 +464,11 @@ test('createActionSchedule runs greeting wag and eats grass every 10s when idle'
   assert.ok(EAT_DURATION_SECONDS > 2 && WAG_DURATION_SECONDS > 1);
 });
 
-test('toggleCharacterSelection and getStageLayout allow 1 solo or any 2 side-by-side', () => {
+test('toggleCharacterSelection and getStageLayout allow 1 solo or any 2 plushies and individual avatars', () => {
   // Never removes the last visible character
   assert.deepEqual(toggleCharacterSelection(['dog'], 'dog'), ['dog']);
 
-  // Adding a second character forms a duo; adding a third drops the oldest
+  // Adding a second plush character forms a duo; adding a third drops the oldest
   let sel = toggleCharacterSelection(['teddy'], 'dog');
   assert.deepEqual(sel, ['teddy', 'dog']);
   sel = toggleCharacterSelection(sel, 'unicorn');
@@ -476,22 +478,46 @@ test('toggleCharacterSelection and getStageLayout allow 1 solo or any 2 side-by-
   sel = toggleCharacterSelection(sel, 'dog');
   assert.deepEqual(sel, ['unicorn']);
 
+  // Human avatars appear strictly individually before reveal
+  assert.deepEqual(toggleCharacterSelection(['teddy', 'dog'], 'him'), ['him']);
+  assert.deepEqual(toggleCharacterSelection(['him'], 'her'), ['her']);
+  assert.deepEqual(toggleCharacterSelection(['her'], 'teddy'), ['teddy']);
+
   // Solo layout uses full scale centered
   const soloDog = getStageLayout(['dog']);
   assert.equal(soloDog.dog.visible, true);
   assert.equal(soloDog.dog.scale, 1);
   assert.equal(soloDog.dog.x, 0);
   assert.equal(soloDog.teddy.visible, false);
-  assert.equal(soloDog.unicorn.visible, false);
+  assert.equal(soloDog.him.visible, false);
 
-  // Pair layout shrinks both uniformly and spaces them side-by-side
+  // Pair plush layout shrinks both uniformly and spaces them side-by-side
   const duo = getStageLayout(['unicorn', 'dog']);
-  assert.equal(duo.teddy.visible, false);
   assert.equal(duo.unicorn.visible, true);
   assert.equal(duo.dog.visible, true);
   assert.ok(duo.unicorn.scale < 1 && duo.dog.scale < 1);
   assert.equal(duo.unicorn.scale, duo.dog.scale);
   assert.ok(duo.unicorn.x < 0 && duo.dog.x > 0);
+
+  // Couple love layout positions Him & Her close together holding hands
+  const love = getStageLayout(['him', 'her']);
+  assert.equal(love.inLove, true);
+  assert.equal(love.him.visible, true);
+  assert.equal(love.her.visible, true);
+  assert.ok(love.him.x < 0 && love.her.x > 0);
+});
+
+test('isLoveRevealUnlocked stays locked until Dec 17 2026 11:59 PM unless previewed', () => {
+  const before = new Date(2026, 11, 17, 23, 58, 59).getTime();
+  const atReveal = new Date(2026, 11, 17, 23, 59, 0).getTime();
+  const birthday = new Date(2026, 11, 18, 0, 1, 0).getTime();
+
+  assert.equal(atReveal, REVEAL_TIMESTAMP_MS);
+  assert.equal(isLoveRevealUnlocked(before, ''), false);
+  assert.equal(isLoveRevealUnlocked(atReveal, ''), true);
+  assert.equal(isLoveRevealUnlocked(birthday, ''), true);
+  assert.equal(isLoveRevealUnlocked(before, '?preview=love'), true);
+  assert.equal(isLoveRevealUnlocked(before, '?date=2026-12-18T00:05:00'), true);
 });
 
 test('static hosting assets and relative paths are intact', () => {
@@ -501,6 +527,10 @@ test('static hosting assets and relative paths are intact', () => {
   assert.match(html, /data-char="teddy"/);
   assert.match(html, /data-char="unicorn"/);
   assert.match(html, /data-char="dog"/);
+  assert.match(html, /data-char="him"/);
+  assert.match(html, /data-char="her"/);
+  assert.match(html, /id="proposalDialog"/);
+  assert.match(html, /id="birthdayDialog"/);
   assert.ok(fs.existsSync(path.join(ROOT, '.nojekyll')));
   assert.ok(fs.existsSync(path.join(ROOT, 'vercel.json')));
   assert.ok(fs.existsSync(path.join(ROOT, 'motion.js')));
@@ -509,6 +539,7 @@ test('static hosting assets and relative paths are intact', () => {
   assert.ok(fs.existsSync(path.join(ROOT, 'teddy-model.js')));
   assert.ok(fs.existsSync(path.join(ROOT, 'unicorn-model.js')));
   assert.ok(fs.existsSync(path.join(ROOT, 'dog-model.js')));
+  assert.ok(fs.existsSync(path.join(ROOT, 'avatars-model.js')));
   assert.ok(fs.existsSync(path.join(ROOT, 'stage.js')));
   assert.ok(fs.existsSync(path.join(ROOT, 'styles.css')));
   assert.ok(fs.existsSync(path.join(ROOT, 'app.js')));

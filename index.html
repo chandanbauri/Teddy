@@ -9,10 +9,10 @@
     <meta name="theme-color" content="#0d070c" />
     <meta
       name="description"
-      content="Bibi, Uni &amp; Coco — interactive 3D pink and black stuffed teddy bear, unicorn, and puppy that repeat what you say in a cute voice."
+      content="Bibi, Uni &amp; Coco — interactive 3D pink and black plush pets and human avatars that repeat what you say."
     />
     <meta name="mobile-web-app-capable" content="yes" />
-    <title>Bibi &amp; Coco — Repeat After Me</title>
+    <title>Bibi &amp; Friends — Repeat After Me</title>
     <link
       rel="icon"
       type="image/svg+xml"
@@ -39,7 +39,7 @@
           <span class="status-text" id="statusText">Ready</span>
         </div>
 
-        <div class="char-switcher" role="group" aria-label="Choose 1 or 2 plush characters">
+        <div class="char-switcher" role="group" aria-label="Choose plush characters or avatars">
           <button type="button" class="char-btn is-active" data-char="teddy" aria-pressed="true">
             Teddy
           </button>
@@ -48,6 +48,15 @@
           </button>
           <button type="button" class="char-btn is-active" data-char="dog" aria-pressed="true">
             Dog
+          </button>
+          <button type="button" class="char-btn" data-char="him" aria-pressed="false">
+            Him
+          </button>
+          <button type="button" class="char-btn" data-char="her" aria-pressed="false">
+            Her
+          </button>
+          <button type="button" class="char-btn char-btn-love" id="loveModeBtn" data-char="couple" aria-pressed="false" hidden>
+            Us
           </button>
         </div>
 
@@ -59,10 +68,10 @@
       <div class="canvas-wrap">
         <canvas
           id="teddyCanvas"
-          aria-label="Interactive 3D pink and black plush pets. Tap to make them bounce and play."
+          aria-label="Interactive 3D pink and black plush pets and avatars. Tap to interact."
         ></canvas>
         <p class="webgl-fallback" id="webglFallback" hidden>
-          3D view is unavailable on this device, but your plushies can still talk with you below.
+          3D view is unavailable on this device, but you can still talk below.
         </p>
       </div>
 
@@ -134,6 +143,40 @@
         </form>
       </section>
     </main>
+
+    <dialog id="proposalDialog" class="love-dialog" aria-labelledby="proposalTitle">
+      <div class="love-badge" aria-hidden="true">💗</div>
+      <p class="love-eyebrow">A Question From My Heart</p>
+      <h2 id="proposalTitle" class="love-title">Will You Be Mine Forever?</h2>
+      <p class="love-copy">
+        Every laugh, every quiet moment, and every tomorrow feels brighter with you beside me.
+        Will you hold my hand through every season of life?
+      </p>
+      <div class="love-actions">
+        <button type="button" id="proposalAcceptBtn" class="love-btn-primary">
+          Yes, Forever!
+        </button>
+        <button type="button" id="proposalSkipBtn" class="love-btn-secondary">
+          Open Birthday Wish
+        </button>
+      </div>
+    </dialog>
+
+    <dialog id="birthdayDialog" class="love-dialog" aria-labelledby="birthdayTitle">
+      <div class="love-badge" aria-hidden="true">🎂💗</div>
+      <p class="love-eyebrow">Happy Birthday, My Love</p>
+      <h2 id="birthdayTitle" class="love-title">So Happy You Are In My Life</h2>
+      <p class="love-copy">
+        Happy Birthday! Words can barely capture how happy and grateful I am to have your
+        presence in my life. Your smile, your warmth, and just having you in my world make every
+        single day feel like a blessing. Always yours.
+      </p>
+      <div class="love-actions">
+        <button type="button" id="birthdayCloseBtn" class="love-btn-primary">
+          Stay In Love
+        </button>
+      </div>
+    </dialog>
 
     <script type="module" src="./app.js"></script>
   </body>

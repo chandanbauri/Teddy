@@ -5,12 +5,19 @@ export const SIP_DURATION_SECONDS = 3.2;
 export const WALK_BURST_SECONDS = 3.6;
 export const WAG_DURATION_SECONDS = 2.4;
 
-export const CHARACTER_IDS = ['teddy', 'unicorn', 'dog'];
+export const PLUSH_IDS = ['teddy', 'unicorn', 'dog'];
+export const AVATAR_IDS = ['him', 'her'];
+export const CHARACTER_IDS = [...PLUSH_IDS, ...AVATAR_IDS];
+
+// Reveals after Dec 17, 2026 11:59 PM local time
+export const REVEAL_TIMESTAMP_MS = new Date(2026, 11, 17, 23, 59, 0, 0).getTime();
 
 const SOLO_FRAMING = {
   teddy: { halfWidth: 1.28, minDist: 4.5, camY: 0.25, lookYDesktop: -0.05, lookYMobile: -0.14 },
   unicorn: { halfWidth: 0.96, minDist: 3.35, camY: 0.24, lookYDesktop: -0.02, lookYMobile: -0.15 },
   dog: { halfWidth: 1.05, minDist: 3.6, camY: 0.22, lookYDesktop: -0.04, lookYMobile: -0.14 },
+  him: { halfWidth: 0.72, minDist: 3.6, camY: 0.28, lookYDesktop: 0.08, lookYMobile: 0.0 },
+  her: { halfWidth: 0.72, minDist: 3.5, camY: 0.26, lookYDesktop: 0.06, lookYMobile: -0.02 },
 };
 
 const DUO_FRAMING = {
@@ -21,7 +28,39 @@ const DUO_FRAMING = {
   lookYMobile: -0.12,
 };
 
-export function normalizeSelection(selection) {
+const LOVE_FRAMING = {
+  halfWidth: 1.02,
+  minDist: 4.35,
+  camY: 0.34,
+  lookYDesktop: 0.16,
+  lookYMobile: 0.08,
+};
+
+export function isLoveRevealUnlocked(nowMs = Date.now(), search = '') {
+  if (search) {
+    const params = new URLSearchParams(search);
+    if (params.get('preview') === 'love' || params.get('preview') === 'birthday') {
+      return true;
+    }
+    const overrideDate = params.get('date');
+    if (overrideDate) {
+      const parsed = Date.parse(overrideDate);
+      if (!Number.isNaN(parsed)) return parsed >= REVEAL_TIMESTAMP_MS;
+    }
+  }
+  return nowMs >= REVEAL_TIMESTAMP_MS;
+}
+
+export function isCoupleSelection(selection) {
+  return (
+    Array.isArray(selection) &&
+    selection.length === 2 &&
+    selection.includes('him') &&
+    selection.includes('her')
+  );
+}
+
+export function normalizeSelection(selection, { allowCouple = false } = {}) {
   if (!Array.isArray(selection)) {
     return selection && SOLO_FRAMING[selection] ? [selection] : ['teddy', 'dog'];
   }
@@ -30,15 +69,39 @@ export function normalizeSelection(selection) {
     if (SOLO_FRAMING[id] && !seen.includes(id)) seen.push(id);
   }
   if (seen.length === 0) return ['teddy', 'dog'];
+
+  const hasAvatar = seen.some((id) => AVATAR_IDS.includes(id));
+  if (hasAvatar) {
+    if (allowCouple && seen.includes('him') && seen.includes('her')) {
+      return ['him', 'her'];
+    }
+    // Avatars appear strictly individually outside the unlocked couple scene.
+    const lastAvatar = [...seen].reverse().find((id) => AVATAR_IDS.includes(id));
+    return [lastAvatar];
+  }
+
   return seen.slice(-2);
 }
 
 /**
- * Toggles a character while enforcing 1 or 2 visible characters (never 0 or 3).
+ * Toggles characters: plush pets allow 1 or any 2; human avatars appear solo unless couple is unlocked.
  */
-export function toggleCharacterSelection(current, id) {
-  if (!SOLO_FRAMING[id]) return normalizeSelection(current);
-  const active = normalizeSelection(current);
+export function toggleCharacterSelection(current, id, { allowCouple = false } = {}) {
+  if (!SOLO_FRAMING[id]) return normalizeSelection(current, { allowCouple });
+  const active = normalizeSelection(current, { allowCouple });
+
+  if (AVATAR_IDS.includes(id)) {
+    if (allowCouple && active.includes(id) && active.length === 2) {
+      return active.filter((item) => item !== id);
+    }
+    return [id];
+  }
+
+  // Switching from an avatar to a plush pet starts fresh with that plush pet.
+  if (active.some((item) => AVATAR_IDS.includes(item))) {
+    return [id];
+  }
+
   if (active.includes(id)) {
     return active.length > 1 ? active.filter((item) => item !== id) : active;
   }
@@ -46,7 +109,8 @@ export function toggleCharacterSelection(current, id) {
 }
 
 export function getStageLayout(selection = ['teddy', 'dog']) {
-  const active = normalizeSelection(selection);
+  const inLove = isCoupleSelection(selection);
+  const active = normalizeSelection(selection, { allowCouple: inLove });
   const isDuo = active.length === 2;
   const slots = {};
 
@@ -54,6 +118,9 @@ export function getStageLayout(selection = ['teddy', 'dog']) {
     const idx = active.indexOf(id);
     if (idx === -1) {
       slots[id] = { visible: false, x: 0, scale: 0 };
+    } else if (inLove) {
+      // Close hand-holding distance, full human proportions
+      slots[id] = { visible: true, x: id === 'him' ? -0.34 : 0.34, scale: 1 };
     } else if (isDuo) {
       slots[id] = { visible: true, x: idx === 0 ? -0.64 : 0.64, scale: 0.64 };
     } else {
@@ -61,9 +128,10 @@ export function getStageLayout(selection = ['teddy', 'dog']) {
     }
   }
 
-  const framing = isDuo ? DUO_FRAMING : SOLO_FRAMING[active[0]];
+  const framing = inLove ? LOVE_FRAMING : isDuo ? DUO_FRAMING : SOLO_FRAMING[active[0]];
   return {
     active,
+    inLove,
     ...slots,
     ...framing,
   };

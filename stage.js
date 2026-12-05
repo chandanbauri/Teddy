@@ -17,13 +17,19 @@ import {
 import { buildTeddy, animateTeddy } from './teddy-model.js';
 import { buildUnicorn, animateUnicorn } from './unicorn-model.js';
 import { buildDog, animateDog } from './dog-model.js';
+import {
+  buildMaleAvatar,
+  buildFemaleAvatar,
+  buildPinkHeartBalloon,
+  animateHumanAvatar,
+} from './avatars-model.js';
 
 /**
- * Mounts and animates the 3D Teddy, Unicorn, and Dog (1 or 2 visible at once).
+ * Mounts and animates the 3D plush pets and human couple avatars.
  */
 export function createPlushStage(
   canvas,
-  { initialSelection = ['teddy', 'dog'], onPoke, onActionChange } = {},
+  { initialSelection = ['teddy', 'dog'], allowCouple = false, onPoke, onActionChange } = {},
 ) {
   let renderer;
   try {
@@ -45,18 +51,18 @@ export function createPlushStage(
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 30);
 
-  scene.add(new THREE.HemisphereLight(0xffe6f2, 0x1b0b16, 1.5));
+  scene.add(new THREE.HemisphereLight(0xffe8f3, 0x1b0b16, 1.55));
 
-  const keyLight = new THREE.DirectionalLight(0xfff5f9, 1.9);
+  const keyLight = new THREE.DirectionalLight(0xfff6fa, 1.95);
   keyLight.position.set(2.4, 3.6, 4.2);
   scene.add(keyLight);
 
-  const rimLight = new THREE.DirectionalLight(0xff4f9a, 1.75);
+  const rimLight = new THREE.DirectionalLight(0xff4f9a, 1.65);
   rimLight.position.set(-2.8, 1.8, -2.5);
   scene.add(rimLight);
 
-  const fillLight = new THREE.PointLight(0xff9ec7, 0.95, 10);
-  fillLight.position.set(0, -1.2, 2.6);
+  const fillLight = new THREE.PointLight(0xffb4d3, 0.95, 10);
+  fillLight.position.set(0, -0.8, 2.8);
   scene.add(fillLight);
 
   const materials = createPlushMaterials(createPlushBumpTexture());
@@ -80,6 +86,8 @@ export function createPlushStage(
   const teddy = buildTeddy(materials);
   const unicorn = buildUnicorn(materials);
   const dog = buildDog(materials);
+  const him = buildMaleAvatar();
+  const her = buildFemaleAvatar();
 
   const characters = [
     {
@@ -115,13 +123,32 @@ export function createPlushStage(
       }),
       animate: animateDog,
     },
+    {
+      id: 'him',
+      model: him,
+      slot: makeSlot(him.root, 1.5, [0, -0.82, 0.04]),
+      schedule: createActionSchedule({ initialGreet: true, greetDuration: 2.0 }),
+      animate: animateHumanAvatar,
+    },
+    {
+      id: 'her',
+      model: her,
+      slot: makeSlot(her.root, 1.45, [0, -0.82, 0.04]),
+      schedule: createActionSchedule({ initialGreet: true, greetDuration: 2.0 }),
+      animate: animateHumanAvatar,
+    },
   ];
 
-  const sparkles = createSparkles(26);
+  const heartBalloon = buildPinkHeartBalloon();
+  heartBalloon.position.set(0, 1.26, -0.04);
+  scene.add(heartBalloon);
+
+  const sparkles = createSparkles(28);
   scene.add(sparkles.points);
 
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-  let selection = normalizeSelection(initialSelection);
+  let coupleUnlocked = allowCouple;
+  let selection = normalizeSelection(initialSelection, { allowCouple: coupleUnlocked });
   let state = 'idle';
   let lastActionTag = 'idle';
   let speechPulse = 0;
@@ -151,6 +178,8 @@ export function createPlushStage(
       char.slot.position.x = cfg.x;
       char.slot.scale.setScalar(cfg.visible ? cfg.scale : 0.001);
     }
+    heartBalloon.visible = layout.inLove;
+    heartBalloon.scale.setScalar(layout.inLove ? 1 : 0.001);
   }
 
   function updateCameraTargets() {
@@ -291,7 +320,18 @@ export function createPlushStage(
     const isIdle = state === 'idle';
     let anyGreeting = false;
     let anyTreating = false;
-    const baseCtx = { dt, elapsed, quiet, state, eyeScaleY, speakMouth, bounceWave, lookX, lookY };
+    const baseCtx = {
+      dt,
+      elapsed,
+      quiet,
+      state,
+      eyeScaleY,
+      speakMouth,
+      bounceWave,
+      lookX,
+      lookY,
+      inLove: layout.inLove,
+    };
 
     for (const char of characters) {
       const cfg = layout[char.id];
@@ -307,6 +347,18 @@ export function createPlushStage(
       if (char.slot.visible) {
         char.animate(char.model, { ...baseCtx, action });
       }
+    }
+
+    // Floating Pink Heart Balloon above the couple when in love mode
+    const balloonScale = damp(heartBalloon.scale.x, layout.inLove ? 1 : 0.001, 8, dt);
+    heartBalloon.scale.setScalar(balloonScale);
+    heartBalloon.visible = balloonScale > 0.03;
+    if (heartBalloon.visible) {
+      const floatY = quiet ? 0 : Math.sin(elapsed * 1.8) * 0.06;
+      const swayZ = quiet ? 0 : Math.sin(elapsed * 1.15) * 0.07;
+      heartBalloon.position.y = damp(heartBalloon.position.y, 1.26 + floatY, 6, dt);
+      heartBalloon.rotation.z = damp(heartBalloon.rotation.z, swayZ, 6, dt);
+      heartBalloon.rotation.y = quiet ? 0 : Math.sin(elapsed * 0.7) * 0.14;
     }
 
     const actionTag = anyGreeting ? 'greeting' : anyTreating ? 'treating' : 'idle';
@@ -333,8 +385,9 @@ export function createPlushStage(
   rafId = requestAnimationFrame(tick);
 
   return {
-    setSelection(nextSelection) {
-      selection = normalizeSelection(nextSelection);
+    setSelection(nextSelection, { allowCouple: nextAllowCouple = coupleUnlocked } = {}) {
+      coupleUnlocked = nextAllowCouple;
+      selection = normalizeSelection(nextSelection, { allowCouple: coupleUnlocked });
       const layout = getStageLayout(selection);
       for (const char of characters) {
         if (layout[char.id].visible) char.schedule.triggerGreet(1.4);

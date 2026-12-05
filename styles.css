@@ -122,8 +122,11 @@ body {
 .char-switcher {
   pointer-events: auto;
   display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
   align-items: center;
   gap: 4px;
+  max-width: min(100%, 420px);
   padding: 4px;
   border-radius: 999px;
   background: var(--surface);
@@ -134,14 +137,14 @@ body {
 }
 
 .char-btn {
-  min-height: 32px;
-  padding: 6px 14px;
+  min-height: 30px;
+  padding: 5px 11px;
   border: 0;
   border-radius: 999px;
   background: transparent;
   color: var(--text-muted);
   font: inherit;
-  font-size: 0.82rem;
+  font-size: 0.78rem;
   font-weight: 700;
   cursor: pointer;
   touch-action: manipulation;
@@ -482,4 +485,95 @@ body {
   .mic-btn.is-listening::after {
     animation: none;
   }
+}
+
+.love-dialog {
+  width: min(92vw, 400px);
+  margin: auto;
+  padding: 26px 22px 22px;
+  border-radius: 26px;
+  border: 1.5px solid rgba(255, 133, 184, 0.55);
+  background:
+    radial-gradient(
+      circle at 50% 0%,
+      rgba(255, 71, 145, 0.24) 0%,
+      rgba(18, 9, 16, 0.96) 64%
+    ),
+    #120810;
+  color: var(--text-main);
+  text-align: center;
+  box-shadow:
+    0 24px 60px rgba(0, 0, 0, 0.72),
+    0 0 40px rgba(255, 71, 145, 0.25);
+}
+
+.love-dialog::backdrop {
+  background: rgba(6, 2, 6, 0.72);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.love-badge {
+  font-size: 2rem;
+  line-height: 1;
+  margin-bottom: 10px;
+}
+
+.love-eyebrow {
+  margin: 0 0 6px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--pink-mid);
+}
+
+.love-title {
+  margin: 0 0 10px;
+  font-size: 1.38rem;
+  line-height: 1.25;
+  color: var(--pink-soft);
+}
+
+.love-copy {
+  margin: 0 0 20px;
+  font-size: 0.96rem;
+  line-height: 1.55;
+  color: var(--text-main);
+}
+
+.love-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.love-btn-primary,
+.love-btn-secondary {
+  min-height: 48px;
+  padding: 12px 20px;
+  border-radius: 999px;
+  font: inherit;
+  font-weight: 800;
+  font-size: 0.96rem;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.love-btn-primary {
+  border: 2px solid #ffc0dc;
+  background: linear-gradient(135deg, #ff85b8 0%, #ff4791 100%);
+  color: #14070e;
+}
+
+.love-btn-secondary {
+  border: 1.5px solid rgba(255, 133, 184, 0.45);
+  background: rgba(20, 10, 18, 0.88);
+  color: var(--pink-soft);
+}
+
+.love-btn-primary:focus-visible,
+.love-btn-secondary:focus-visible {
+  outline: 3px solid #ffe0ee;
+  outline-offset: 3px;
 }

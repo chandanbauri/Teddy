@@ -1,6 +1,11 @@
 import { createPlushStage } from './stage.js';
 import { createSpeechController } from './speech.js';
-import { toggleCharacterSelection } from './motion.js';
+import {
+  toggleCharacterSelection,
+  isLoveRevealUnlocked,
+  isCoupleSelection,
+  AVATAR_IDS,
+} from './motion.js';
 
 const canvas = document.getElementById('teddyCanvas');
 const webglFallback = document.getElementById('webglFallback');
@@ -14,9 +19,16 @@ const bubbleText = document.getElementById('bubbleText');
 const micBtn = document.getElementById('micBtn');
 const micLabel = document.getElementById('micLabel');
 const treatBtn = document.getElementById('treatBtn');
+const loveModeBtn = document.getElementById('loveModeBtn');
 const charBtns = Array.from(document.querySelectorAll('.char-btn'));
 const fallbackForm = document.getElementById('fallbackForm');
 const fallbackInput = document.getElementById('fallbackInput');
+
+const proposalDialog = document.getElementById('proposalDialog');
+const proposalAcceptBtn = document.getElementById('proposalAcceptBtn');
+const proposalSkipBtn = document.getElementById('proposalSkipBtn');
+const birthdayDialog = document.getElementById('birthdayDialog');
+const birthdayCloseBtn = document.getElementById('birthdayCloseBtn');
 
 const CHAR_INFO = {
   teddy: {
@@ -43,19 +55,57 @@ const CHAR_INFO = {
     treatPhrase: 'Coco trots happily with her tongue out',
     greetStatus: 'Happy barks!',
   },
+  him: {
+    name: 'Him',
+    fullName: 'Your Boy',
+    treatNoun: 'Wave',
+    treatStatus: 'Smiling...',
+    treatPhrase: 'Saying hello to you',
+    greetStatus: 'Waving hi!',
+  },
+  her: {
+    name: 'Her',
+    fullName: 'Birthday Girl',
+    treatNoun: 'Wave',
+    treatStatus: 'Glowing...',
+    treatPhrase: 'Smiling warmly at you',
+    greetStatus: 'Waving hi!',
+  },
 };
 
 function describeSelection(sel) {
+  if (isCoupleSelection(sel)) {
+    return {
+      brand: 'Forever Us',
+      treatBtn: 'Read Wishes',
+      treatStatus: 'In love',
+      greetStatus: 'In love',
+      treatBubbleText: 'Holding hands under our pink heart balloon!',
+      speakerLabel: 'Together in love',
+      idleText: 'Together at last — tap Read Wishes anytime!',
+    };
+  }
   if (sel.length === 1) {
-    const info = CHAR_INFO[sel[0]];
+    const id = sel[0];
+    const info = CHAR_INFO[id];
+    const isHuman = AVATAR_IDS.includes(id);
     return {
       brand: info.fullName,
-      treatBtn: sel[0] === 'teddy' ? 'Sip Tea' : sel[0] === 'unicorn' ? 'Eat Grass' : 'Prance Walk',
+      treatBtn:
+        id === 'teddy'
+          ? 'Sip Tea'
+          : id === 'unicorn'
+            ? 'Eat Grass'
+            : id === 'dog'
+              ? 'Prance Walk'
+              : 'Wave Hi',
       treatStatus: info.treatStatus,
       greetStatus: info.greetStatus,
       treatBubbleText: `${info.treatPhrase}!`,
       speakerLabel: `${info.name} says`,
-      idleText: "Hi! Talk to me and I'll repeat it right back!",
+      idleText: isHuman
+        ? "Hi! Talk to me and I'll say it right back!"
+        : "Hi! Talk to me and I'll repeat it right back!",
     };
   }
   const a = CHAR_INFO[sel[0]];
@@ -71,17 +121,22 @@ function describeSelection(sel) {
   };
 }
 
-let selection = ['teddy', 'dog'];
+let coupleUnlocked = isLoveRevealUnlocked(Date.now(), window.location.search);
+let selection = coupleUnlocked ? ['him', 'her'] : ['teddy', 'dog'];
+let hasShownRevealDialogs = false;
 
 let stage = null;
 try {
   stage = createPlushStage(canvas, {
     initialSelection: selection,
+    allowCouple: coupleUnlocked,
     onPoke: () => {
       if (speech.getState() === 'idle') {
         const meta = describeSelection(selection);
-        bubbleLabel.textContent = 'Heehee!';
-        bubbleText.textContent = `${meta.brand} — tap the mic and say anything!`;
+        bubbleLabel.textContent = isCoupleSelection(selection) ? 'Forever Us' : 'Heehee!';
+        bubbleText.textContent = isCoupleSelection(selection)
+          ? meta.treatBubbleText
+          : `${meta.brand} — tap the mic and say anything!`;
       }
     },
     onActionChange: (actionTag) => {
@@ -92,7 +147,7 @@ try {
       } else if (actionTag === 'greeting') {
         statusText.textContent = meta.greetStatus;
       } else {
-        statusText.textContent = 'Ready';
+        statusText.textContent = isCoupleSelection(selection) ? 'In love' : 'Ready';
       }
     },
   });
@@ -132,7 +187,8 @@ const speech = createSpeechController({
     stage?.setState(nextState);
     const ui = STATE_UI[nextState];
     statusDot.dataset.state = nextState;
-    statusText.textContent = ui.status;
+    statusText.textContent =
+      nextState === 'idle' && isCoupleSelection(selection) ? 'In love' : ui.status;
     speechBubble.dataset.state = nextState;
     micBtn.classList.toggle('is-listening', nextState === 'listening');
     micBtn.classList.toggle(
@@ -187,27 +243,65 @@ const speech = createSpeechController({
   },
 });
 
+function openProposalFlow() {
+  if (!proposalDialog || proposalDialog.open || birthdayDialog?.open) return;
+  proposalDialog.showModal();
+}
+
+function openBirthdayPopup() {
+  if (proposalDialog?.open) proposalDialog.close();
+  if (birthdayDialog && !birthdayDialog.open) {
+    birthdayDialog.showModal();
+  }
+}
+
 function applySelection(nextSelection) {
   selection = nextSelection;
   const meta = describeSelection(selection);
+  const coupleActive = isCoupleSelection(selection);
   brandName.textContent = meta.brand;
   treatBtn.textContent = meta.treatBtn;
-  treatBtn.setAttribute('aria-label', `Play ${meta.treatBtn} animation`);
+  treatBtn.setAttribute('aria-label', meta.treatBtn);
+  if (speech.getState() === 'idle') {
+    statusText.textContent = coupleActive ? 'In love' : 'Ready';
+  }
 
   charBtns.forEach((btn) => {
-    const active = selection.includes(btn.dataset.char);
+    const id = btn.dataset.char;
+    const active = id === 'couple' ? coupleActive : !coupleActive && selection.includes(id);
     btn.classList.toggle('is-active', active);
     btn.setAttribute('aria-pressed', String(active));
   });
 
-  stage?.setSelection(selection);
+  stage?.setSelection(selection, { allowCouple: coupleUnlocked });
   if (speech.getState() === 'idle') {
-    bubbleLabel.textContent = 'Tap mic & say something';
+    bubbleLabel.textContent = coupleActive ? 'Forever Us' : 'Tap mic & say something';
     bubbleText.textContent = meta.idleText;
   }
 }
 
-applySelection(selection);
+function activateLoveReveal() {
+  coupleUnlocked = true;
+  if (loveModeBtn) loveModeBtn.hidden = false;
+  applySelection(['him', 'her']);
+  if (!hasShownRevealDialogs) {
+    hasShownRevealDialogs = true;
+    openProposalFlow();
+  }
+}
+
+if (coupleUnlocked) {
+  activateLoveReveal();
+} else {
+  applySelection(selection);
+}
+
+// Automatically unlock right when the clock crosses Dec 17, 2026 11:59 PM
+const revealTimerId = window.setInterval(() => {
+  if (!coupleUnlocked && isLoveRevealUnlocked(Date.now(), window.location.search)) {
+    activateLoveReveal();
+  }
+}, 5000);
 
 if (!speech.isSTTSupported) {
   micBtn.hidden = true;
@@ -219,7 +313,12 @@ if (!speech.isSTTSupported) {
 
 charBtns.forEach((btn) => {
   btn.addEventListener('click', () => {
-    const next = toggleCharacterSelection(selection, btn.dataset.char);
+    const id = btn.dataset.char;
+    if (id === 'couple') {
+      if (coupleUnlocked) applySelection(['him', 'her']);
+      return;
+    }
+    const next = toggleCharacterSelection(selection, id, { allowCouple: false });
     if (next.length === 1 && selection.length === 1 && next[0] === selection[0]) {
       stage?.poke();
       return;
@@ -233,12 +332,34 @@ micBtn.addEventListener('click', () => {
 });
 
 treatBtn.addEventListener('click', () => {
+  if (isCoupleSelection(selection)) {
+    openProposalFlow();
+    return;
+  }
+  if (selection.length === 1 && AVATAR_IDS.includes(selection[0])) {
+    stage?.poke();
+    return;
+  }
   stage?.triggerTreat();
   if (speech.getState() === 'idle') {
     const meta = describeSelection(selection);
     bubbleLabel.textContent = meta.treatBtn;
     bubbleText.textContent = meta.treatBubbleText;
   }
+});
+
+proposalAcceptBtn?.addEventListener('click', () => {
+  stage?.poke();
+  openBirthdayPopup();
+});
+
+proposalSkipBtn?.addEventListener('click', () => {
+  openBirthdayPopup();
+});
+
+birthdayCloseBtn?.addEventListener('click', () => {
+  birthdayDialog.close();
+  stage?.poke();
 });
 
 fallbackForm.addEventListener('submit', (e) => {
@@ -251,6 +372,7 @@ fallbackForm.addEventListener('submit', (e) => {
 });
 
 window.addEventListener('pagehide', () => {
+  window.clearInterval(revealTimerId);
   speech.dispose();
   stage?.dispose();
 });
